@@ -3,6 +3,8 @@
 ;;; Code:
 
 (use-package gptel
+  :commands
+  (gptel gptel-menu gptel-send)
   :defines
   (gptel-model
    gptel-backend)
@@ -48,6 +50,8 @@
   (gptel-prompts-add-update-watchers))
 
 (use-package agent-shell
+  :commands
+  (agent-shell agent-shell-goose-start-agent)
   :config
   (agent-shell-toggle-logging)
   (setq agent-shell-anthropic-authentication

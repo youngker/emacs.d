@@ -29,25 +29,6 @@
   (xref-show-definitions-function 'consult-xref)
   (xref-show-xrefs-function 'consult-xref))
 
-(use-package consult-codesearch
-  :bind
-  (("C-c h f" . consult-codesearch-find-file)
-   ("C-c h t" . consult-codesearch)
-   ("C-c h I" . consult-codesearch-build-index)
-   :map minibuffer-local-map
-   ("C-c h" . consult-history)
-   ("C-c s" . embark-export)))
-
-(use-package consult-tgrep
-  :vc (consult-tgrep :url "https://github.com/youngker/consult-tgrep.el"
-                     :branch "main"
-                     :rev :newest)
-  :bind
-  (("C-c t" . consult-tgrep-menu)
-   :map minibuffer-local-map
-   ("C-c h" . consult-history)
-   ("C-c s" . embark-export)))
-
 (use-package embark
   :bind
   (("C-c b ." . embark-act)

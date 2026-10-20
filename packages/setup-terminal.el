@@ -52,6 +52,8 @@
 
 (use-package vterm
   :ensure nil
+  :commands
+  (vterm)
   :hook
   (vterm-mode . (lambda ()
                   (setq-local global-hl-line-mode nil)

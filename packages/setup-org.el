@@ -47,6 +47,11 @@
     (setq org-plantuml-executable-path "plantuml"
           org-plantuml-exec-mode 'plantuml))
 
+  (use-package ob-d2
+    :after org
+    :config
+    (add-to-list 'org-babel-load-languages '(d2 . t)))
+
   (use-package org-bullets
     :defines
     (org-bullets-bullet-list)

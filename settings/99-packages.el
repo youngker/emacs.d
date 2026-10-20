@@ -183,18 +183,6 @@
 (use-package elogcat
   :commands elogcat)
 
-(use-package eopengrok
-  :bind
-  (("C-c s i" . eopengrok-create-index)
-   ("C-c s I" . eopengrok-create-index-with-enable-projects)
-   ("C-c s d" . eopengrok-find-definition)
-   ("C-c s f" . eopengrok-find-file)
-   ("C-c s s" . eopengrok-find-reference)
-   ("C-c s t" . eopengrok-find-text)
-   ("C-c s h" . eopengrok-find-history)
-   ("C-c s c" . eopengrok-find-custom)
-   ("C-c s b" . eopengrok-resume)))
-
 (use-package exec-path-from-shell
   :if (equal system-type 'darwin)
   :defines
@@ -232,13 +220,6 @@
   (setq google-translate-backend-method 'curl
         google-translate-translation-directions-alist
         '(("en" . "ko") ("ko" . "en"))))
-
-(use-package helm-codesearch
-  :disabled t
-  :bind
-  (("C-c h f" . helm-codesearch-find-file)
-   ("C-c h t" . helm-codesearch-find-pattern)
-   ("C-c h I" . helm-codesearch-create-csearchindex)))
 
 (use-package ielm
   :ensure nil
