@@ -11,7 +11,7 @@
   :functions
   (gptel-make-ollama)
   :custom
-  (gptel-default-mode 'org-mode)
+  (gptel-default-mode 'markdown-mode)
   :config
   (setq litellm-backend
         (gptel-make-openai "litellm"
@@ -19,7 +19,7 @@
           :protocol "https"
           :endpoint "/v1/chat/completions"
           :key 'gptel-api-key-from-auth-source
-          :models '(gemini-3.1-flash-lite claude-haiku-4-5 codestral-2 claude-sonnet-4-6)))
+          :models '(gemini-3.8-flash claude-haiku-5-5 claude-sonnet-5-5)))
 
   (setq ollama-backend (gptel-make-ollama "ollama"
                          :stream t
@@ -36,8 +36,8 @@
                             lmstudio-backend))
 
   ;;(setq gptel-track-response nil)
-  (setq gptel-backend lmstudio-backend)
-  (setq gptel-model "gemini-3.1-flash-lite"))
+  (setq gptel-backend litellm-backend)
+  (setq gptel-model "claude-sonnet-5-5"))
 
 (use-package gptel-prompts
   :vc (gptel-prompts :url "https://github.com/jwiegley/gptel-prompts"

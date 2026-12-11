@@ -21,8 +21,6 @@
      (propertize (abbreviate-file-name (eshell/pwd)) 'face '(:foreground "#A3BE8C"))
      (and (magit-get-current-branch)
           (concat " on " (propertize (magit-get-current-branch) 'face '(:foreground "#B48EAD")))) "\n$ "))
-  :bind
-  ("C-x m" . eshell)
   :hook
   (eshell-mode . (lambda () (setq show-trailing-whitespace nil)))
   :config

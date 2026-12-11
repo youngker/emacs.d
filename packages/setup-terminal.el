@@ -62,6 +62,8 @@
 (use-package ghostel
   :commands
   ghostel
+  :bind
+  ("C-x m" . ghostel)
   :hook
   (ghostel-mode . (lambda ()
                     (setq-local global-hl-line-mode nil)

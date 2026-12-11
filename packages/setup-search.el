@@ -3,6 +3,7 @@
 ;;; Code:
 
 (use-package consult-codesearch
+  :disabled t
   :bind
   (("C-c h f" . consult-codesearch-find-file)
    ("C-c h t" . consult-codesearch)
@@ -16,7 +17,10 @@
                      :branch "main"
                      :rev :newest)
   :bind
-  (("C-c t" . consult-tgrep-menu)
+  (("C-c h i" . consult-tgrep-index)
+   ("C-c h s" . consult-tgrep-search)
+   ("C-c h t" . consult-tgrep-search)
+   ("C-c h S" . consult-tgrep-serve)
    :map minibuffer-local-map
    ("C-c h" . consult-history)
    ("C-c s" . embark-export)))

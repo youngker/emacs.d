@@ -202,6 +202,7 @@
   :hook (prog-mode . flymake-mode))
 
 (use-package flymake-diagnostic-at-point
+  :disabled t
   :after flymake
   :hook (flymake-mode . flymake-diagnostic-at-point-mode))
 
@@ -234,9 +235,15 @@
   :mode ("\\.ksp\\'" . ksp-mode))
 
 (use-package markdown-mode
+  :disabled t
   :mode (("\\`README\\.md\\'" . gfm-mode)
          ("\\.md\\'"          . markdown-mode)
          ("\\.markdown\\'"    . markdown-mode)))
+
+(use-package markdown-ts-mode
+  :mode (("\\`README\\.md\\'" . gfm-mode)
+         ("\\.md\\'"          . markdown-ts-mode)
+         ("\\.markdown\\'"    . markdown-ts-mode)))
 
 (use-package multiple-cursors
   :bind
