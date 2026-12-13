@@ -7,7 +7,7 @@
 
 (load-theme 'nord)
 
-(add-to-list 'default-frame-alist '(font . "Monaco 16"))
+(add-to-list 'default-frame-alist '(font . "Fira Code"))
 (add-to-list 'default-frame-alist '(fullscreen . fullboth))
 
 (add-hook 'after-make-frame-functions
