@@ -6,7 +6,7 @@
   :ensure nil
   :load-path "~/.emacs.d/elisp"
   :commands
-  (mark-publish)
+  (mark-publish mark-export-page mark-export-recursive)
   :preface
   (defun mark-get-authinfo ()
     (let* ((entries (auth-source-search :port "jira" :max 20))
