@@ -2,8 +2,6 @@
 ;;; Commentary:
 ;;; Code:
 
-(setq gc-cons-threshold (* 1024 1024 100))
-
 (defvar file-name-handler-alist-original file-name-handler-alist)
 (setq file-name-handler-alist nil)
 

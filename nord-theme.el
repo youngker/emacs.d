@@ -25,8 +25,10 @@
    'nord
    `(normal ((,class (:weight normal))))
    `(normal-italic ((,class (:weight normal :slant italic))))
-   `(default ((,class (:foreground ,nord04
-                       :background ,(if (display-graphic-p) nord00 "unspecified-bg")))))
+   `(default ((((type graphic) (class color))
+               (:foreground ,nord04 :background ,nord00))
+              (t
+               (:foreground ,nord04 :background "unspecified-bg"))))
    `(error ((,class (:foreground ,nord11 :weight normal))))
    `(escape-glyph ((,class (:foreground ,nord12))))
    `(font-lock-builtin-face ((,class (:foreground ,nord09))))
