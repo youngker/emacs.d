@@ -76,7 +76,18 @@
   :config
   (avy-setup-default))
 
+(use-package corfu
+  :ensure t
+  :custom
+  (corfu-auto t)
+  (corfu-auto-delay 0.2)
+  (corfu-auto-prefix 2)
+  (corfu-cycle t)
+  :init
+  (global-corfu-mode))
+
 (use-package company
+  :disabled t
   :diminish
   :defines
   (company-dabbrev-downcase

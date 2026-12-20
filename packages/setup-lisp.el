@@ -104,6 +104,7 @@
         slime-contribs '(slime-fancy)))
 
 (use-package slime-company
+  :disabled t
   :after
   (slime company)
   :defines
