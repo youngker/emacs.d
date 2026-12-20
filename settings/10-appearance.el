@@ -6,6 +6,7 @@
 (load custom-file)
 
 (setq xterm-extra-capabilities '(reportBackground))
+
 (add-to-list 'custom-theme-load-path
              (expand-file-name "elisp/themes" minimal-emacs-user-directory))
 (load-theme 'nord)
