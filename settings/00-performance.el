@@ -1,4 +1,4 @@
-;;; 00-performance.el --- -*- lexical-binding: t; -*-
+;;; 00-performance.el -*- lexical-binding: t; -*-
 ;;; Commentary:
 ;;; Code:
 

@@ -1,4 +1,4 @@
-;;; setup-lisp.el --- -*- lexical-binding: t; -*-
+;;; setup-lisp.el -*- lexical-binding: t; -*-
 ;;; Commentary:
 ;;; Code:
 
@@ -92,20 +92,7 @@
 
 (use-package rainbow-delimiters
   :hook
-  ((lisp-mode emacs-lisp-mode clojure-mode scheme-mode) . rainbow-delimiters-mode)
-  :config
-  (use-package color
-    :ensure nil
-    :demand t
-    :commands color-saturate-name
-    :defines
-    (rainbow-delimiters-max-face-count)
-    :config
-    (cl-loop
-     for index from 1 to rainbow-delimiters-max-face-count
-     do
-     (let ((face (intern (format "rainbow-delimiters-depth-%d-face" index))))
-       (cl-callf color-saturate-name (face-foreground face) 20)))))
+  ((lisp-mode emacs-lisp-mode clojure-mode scheme-mode) . rainbow-delimiters-mode))
 
 (use-package slime
   :commands slime-mode

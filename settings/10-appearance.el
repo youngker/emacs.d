@@ -1,10 +1,13 @@
-;;; 10-appearance.el --- -*- lexical-binding: t; -*-
+;;; 10-appearance.el -*- lexical-binding: t; -*-
 ;;; Commentary:
 ;;; Code:
 
-(setq custom-file (expand-file-name "custom.el" user-emacs-directory))
+(setq custom-file (expand-file-name "custom.el" minimal-emacs-user-directory))
 (load custom-file)
 
+(setq xterm-extra-capabilities '(reportBackground))
+(add-to-list 'custom-theme-load-path
+             (expand-file-name "elisp/themes" minimal-emacs-user-directory))
 (load-theme 'nord)
 
 (blink-cursor-mode -1)

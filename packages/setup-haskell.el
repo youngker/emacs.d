@@ -1,4 +1,4 @@
-;;; setup-haskell.el --- -*- lexical-binding: t; -*-
+;;; setup-haskell.el -*- lexical-binding: t; -*-
 ;;; Commentary:
 ;;; Code:
 

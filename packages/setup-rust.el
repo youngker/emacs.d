@@ -1,4 +1,4 @@
-;;; setup-rust.el --- -*- lexical-binding: t; -*-
+;;; setup-rust.el -*- lexical-binding: t; -*-
 ;;; Commentary:
 ;;; Code:
 

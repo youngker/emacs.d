@@ -1,4 +1,4 @@
-;;; setup-pdf.el --- -*- lexical-binding: t; -*-
+;;; setup-pdf.el -*- lexical-binding: t; -*-
 ;;; Commentary:
 ;;; Code:
 

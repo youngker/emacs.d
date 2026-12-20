@@ -1,16 +1,2 @@
 *.elc
-/ac-comphist.dat
-/auto-save-list
-/bookmarks
-/eln-cache
-/elpa
-/eshell
-/history
-/ido.last
-/place
-/projectile-bookmarks.eld
-/recentf
-/smex-items
-/transient
-/tree-sitter
-/url
+/var

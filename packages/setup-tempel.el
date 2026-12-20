@@ -1,4 +1,4 @@
-;;; setup-tempel.el --- -*- lexical-binding: t; -*-
+;;; setup-tempel.el -*- lexical-binding: t; -*-
 ;;; Commentary:
 ;;; Code:
 

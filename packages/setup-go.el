@@ -1,4 +1,4 @@
-;;; setup-go.el --- -*- lexical-binding: t; -*-
+;;; setup-go.el -*- lexical-binding: t; -*-
 ;;; Commentary:
 ;;; Code:
 

@@ -1,4 +1,4 @@
-;;; setup-yasnippet.el --- -*- lexical-binding: t; -*-
+;;; setup-yasnippet.el -*- lexical-binding: t; -*-
 ;;; Commentary:
 ;;; Code:
 

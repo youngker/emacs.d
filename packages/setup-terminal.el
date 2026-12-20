@@ -1,4 +1,4 @@
-;;; setup-terminal.el --- -*- lexical-binding: t; -*-
+;;; setup-terminal.el -*- lexical-binding: t; -*-
 ;;; Commentary:
 ;;; Code:
 

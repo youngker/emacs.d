@@ -1,4 +1,4 @@
-;;; setup-clojure.el --- -*- lexical-binding: t; -*-
+;;; setup-clojure.el -*- lexical-binding: t; -*-
 ;;; Commentary:
 ;;; Code:
 

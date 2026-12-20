@@ -1,4 +1,4 @@
-;;; setup-ts.el --- -*- lexical-binding: t; -*-
+;;; setup-ts.el -*- lexical-binding: t; -*-
 ;;; Commentary:
 ;;; Code:
 

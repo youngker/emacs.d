@@ -1,4 +1,4 @@
-;;; setup-eshell.el --- -*- lexical-binding: t; -*-
+;;; setup-eshell.el -*- lexical-binding: t; -*-
 ;;; Commentary:
 ;;; Code:
 

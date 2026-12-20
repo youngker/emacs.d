@@ -1,4 +1,4 @@
-;;; 99-packages.el --- -*- lexical-binding: t; -*-
+;;; 99-packages.el -*- lexical-binding: t; -*-
 ;;; Commentary:
 ;;; Code:
 
@@ -286,21 +286,13 @@
 
 (use-package recentf
   :ensure nil
-  :init
-  (recentf-mode)
-  :config
-  (setq-default
-   recentf-max-saved-items 100
-   recentf-save-file (concat user-emacs-directory "recentf")))
+  :hook
+  (after-init . recentf-mode))
 
 (use-package saveplace
   :ensure nil
-  :init
-  (save-place-mode)
-  :config
-  (setq-default
-   ;;save-place t
-   save-place-file (concat user-emacs-directory "place")))
+  :hook
+  (after-init . save-place-mode))
 
 (use-package server
   :ensure nil
@@ -392,7 +384,7 @@
   (:map xref--xref-buffer-mode-map
    ("C-j" . xref-show-location-at-point)))
 
-(let ((dir (expand-file-name "packages" user-emacs-directory)))
+(let ((dir (expand-file-name "packages" minimal-emacs-user-directory)))
   (dolist (file (directory-files dir t "\\.el$"))
     (load file)))
 

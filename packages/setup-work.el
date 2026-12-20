@@ -1,4 +1,4 @@
-;;; setup-work.el --- -*- lexical-binding: t; -*-
+;;; setup-work.el -*- lexical-binding: t; -*-
 ;;; Commentary:
 ;;; Code:
 

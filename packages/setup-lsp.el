@@ -1,4 +1,4 @@
-;;; setup-lsp.el --- -*- lexical-binding: t; -*-
+;;; setup-lsp.el -*- lexical-binding: t; -*-
 ;;; Commentary:
 ;;; Code:
 

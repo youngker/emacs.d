@@ -1,4 +1,4 @@
-;;; setup-ai.el --- -*- lexical-binding: t; -*-
+;;; setup-ai.el -*- lexical-binding: t; -*-
 ;;; Commentary:
 ;;; Code:
 
@@ -101,6 +101,11 @@
         (agent-shell-google-make-authentication :login t))
   (setq agent-shell-google-gemini-command
         '("gemini" "--experimental-acp" "-m" "gemini-2.5-pro")))
+
+(use-package eca
+  :vc (:url "https://github.com/editor-code-assistant/eca-emacs" :rev :newest)
+  :commands
+  (eca))
 
 (provide 'setup-ai)
 ;;; setup-ai.el ends here

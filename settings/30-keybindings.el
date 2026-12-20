@@ -1,4 +1,4 @@
-;;; 30-keybindings.el --- -*- lexical-binding: t; -*-
+;;; 30-keybindings.el -*- lexical-binding: t; -*-
 ;;; Commentary:
 ;;; Code:
 

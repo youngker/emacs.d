@@ -1,4 +1,4 @@
-;;; setup-magit.el --- -*- lexical-binding: t; -*-
+;;; setup-magit.el -*- lexical-binding: t; -*-
 ;;; Commentary:
 ;;; Code:
 

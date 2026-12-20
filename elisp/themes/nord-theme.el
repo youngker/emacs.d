@@ -35,7 +35,7 @@
    `(font-lock-comment-face ((,class (:foreground ,nord03 :slant italic))))
    `(font-lock-comment-delimiter-face ((,class (:foreground ,nord03))))
    `(font-lock-constant-face ((,class (:foreground ,nord09))))
-   `(font-lock-doc-face ((,class (:foreground ,nord03 :slant italic))))
+   `(font-lock-doc-face ((,class (:foreground ,nord07 :slant italic))))
    `(font-lock-function-name-face ((,class (:foreground ,nord08))))
    `(font-lock-keyword-face ((,class (:foreground ,nord09))))
    `(font-lock-negation-char-face ((,class (:foreground ,nord09))))

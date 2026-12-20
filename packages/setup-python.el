@@ -1,4 +1,4 @@
-;;; setup-python.el --- -*- lexical-binding: t; -*-
+;;; setup-python.el -*- lexical-binding: t; -*-
 ;;; Commentary:
 ;;; Code:
 

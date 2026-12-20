@@ -1,4 +1,4 @@
-;;; setup-cpp.el --- -*- lexical-binding: t; -*-
+;;; setup-cpp.el -*- lexical-binding: t; -*-
 ;;; Commentary:
 ;;; Code:
 

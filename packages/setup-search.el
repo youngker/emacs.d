@@ -1,4 +1,4 @@
-;;; setup-search.el --- -*- lexical-binding: t; -*-
+;;; setup-search.el -*- lexical-binding: t; -*-
 ;;; Commentary:
 ;;; Code:
 

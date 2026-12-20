@@ -2,11 +2,11 @@
 
 ## Installation
 
-    git clone https://github.com/youngker/emacs.d.git ~/.emacs.d
+    git clone --recurse-submodules https://github.com/youngker/emacs.d.git ~/.emacs.d
 
 ## License
 
-Copyright (C) 2019 Youngjoo Lee
+Copyright (C) 2026 Youngjoo Lee
 
 Author: Youngjoo Lee <youngker@gmail.com>
 

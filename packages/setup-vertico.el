@@ -1,4 +1,4 @@
-;;; setup-vertico.el --- -*- lexical-binding: t; -*-
+;;; setup-vertico.el -*- lexical-binding: t; -*-
 ;;; Commentary:
 ;;; Code:
 

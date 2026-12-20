@@ -1,4 +1,4 @@
-;;; setup-org.el --- -*- lexical-binding: t; -*-
+;;; setup-org.el -*- lexical-binding: t; -*-
 ;;; Commentary:
 ;;; Code:
 

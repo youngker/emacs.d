@@ -1,4 +1,4 @@
-;;; setup-paredit.el --- -*- lexical-binding: t; -*-
+;;; setup-paredit.el -*- lexical-binding: t; -*-
 ;;; Commentary:
 ;;; Code:
 

@@ -1,4 +1,4 @@
-;;; setup-hl.el --- -*- lexical-binding: t; -*-
+;;; setup-hl.el -*- lexical-binding: t; -*-
 ;;; Commentary:
 ;;; Code:
 

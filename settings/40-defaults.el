@@ -1,4 +1,4 @@
-;;; 40-defaults.el --- -*- lexical-binding: t; -*-
+;;; 40-defaults.el -*- lexical-binding: t; -*-
 ;;; Commentary:
 ;;; Code:
 

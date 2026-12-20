@@ -1,4 +1,4 @@
-;;; 20-config.el --- -*- lexical-binding: t; -*-
+;;; 20-config.el -*- lexical-binding: t; -*-
 ;;; Commentary:
 ;;; Code:
 

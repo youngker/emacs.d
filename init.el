@@ -1,11 +1,11 @@
 ;;; init.el --- youngker's configuration -*- lexical-binding: t; -*-
 
-;; Copyright (C) 2023 Youngjoo Lee
+;; Copyright (C) 2026 Youngjoo Lee
 
 ;; Author: Youngjoo Lee <youngker@gmail.com>
-;; Version: 1.0.0
+;; Version: 2.0.0
 ;; Keywords: convenience
-;; Package-Requires: ((emacs "29.1"))
+;; Package-Requires: ((emacs "31.1"))
 
 ;; This program is free software; you can redistribute it and/or modify
 ;; it under the terms of the GNU General Public License as published by
@@ -28,9 +28,10 @@
 
 ;;; Code:
 
-(let ((dir (expand-file-name "settings" user-emacs-directory)))
-  (dolist (file (directory-files dir t "\\.el$"))
-    (load file)))
+(defvar minimal-emacs-user-directory)
+
+(load (expand-file-name "minimal-emacs.d/init.el" minimal-emacs-user-directory) nil t t)
 
 (provide 'init)
+
 ;;; init.el ends here

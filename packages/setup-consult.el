@@ -1,4 +1,4 @@
-;;; setup-consult.el --- -*- lexical-binding: t; -*-
+;;; setup-consult.el -*- lexical-binding: t; -*-
 ;;; Commentary:
 ;;; Code:
 
