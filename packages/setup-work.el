@@ -2,31 +2,6 @@
 ;;; Commentary:
 ;;; Code:
 
-(use-package mark
-  :ensure nil
-  :load-path "~/.emacs.d/elisp"
-  :commands
-  (mark-publish mark-export-page mark-export-recursive)
-  :preface
-  (defun mark-get-authinfo ()
-    (let* ((entries (auth-source-search :port "jira" :max 20))
-           (entry
-            (seq-find
-             (lambda (e)
-               (string-match-p
-                "\\(atlassian\\.net\\|jira\\)"
-                (or (plist-get e :host) "")))
-             entries)))
-      (unless entry
-        (user-error "Jira authinfo entry not found"))
-
-      (setq mark-authinfo-host (concat "https://" (plist-get entry :host) "/wiki")
-            mark-user (plist-get entry :user)
-            mark-token (plist-get entry :secret))))
-  :config
-  (mark-get-authinfo)
-  (setq mark-export-directory (expand-file-name "~/atl/test")))
-
 (use-package jira
   :ensure nil
   :load-path "~/.emacs.d/elisp"
@@ -61,6 +36,31 @@
     (setq show-trailing-whitespace nil)))
   :config
   (jira-get-authinfo))
+
+(use-package mark
+  :ensure nil
+  :load-path "~/.emacs.d/elisp"
+  :commands
+  (mark-publish mark-export-page mark-export-recursive)
+  :preface
+  (defun mark-get-authinfo ()
+    (let* ((entries (auth-source-search :port "jira" :max 20))
+           (entry
+            (seq-find
+             (lambda (e)
+               (string-match-p
+                "\\(atlassian\\.net\\|jira\\)"
+                (or (plist-get e :host) "")))
+             entries)))
+      (unless entry
+        (user-error "Jira authinfo entry not found"))
+
+      (setq mark-authinfo-host (concat "https://" (plist-get entry :host) "/wiki")
+            mark-user (plist-get entry :user)
+            mark-token (plist-get entry :secret))))
+  :config
+  (mark-get-authinfo)
+  (setq mark-export-directory (expand-file-name "~/atl/test")))
 
 
 (provide 'setup-work)

@@ -2,53 +2,6 @@
 ;;; Commentary:
 ;;; Code:
 
-(use-package gptel
-  :commands
-  (gptel gptel-menu gptel-send)
-  :defines
-  (gptel-model
-   gptel-backend)
-  :functions
-  (gptel-make-ollama)
-  :custom
-  (gptel-default-mode 'markdown-mode)
-  :config
-  (setq litellm-backend
-        (gptel-make-openai "litellm"
-          :host (plist-get (car (auth-source-search :user "apikey" :max 1)) :host)
-          :protocol "https"
-          :endpoint "/v1/chat/completions"
-          :key 'gptel-api-key-from-auth-source
-          :models '(gemini-3.8-flash claude-haiku-5-5 claude-sonnet-5-5)))
-
-  (setq ollama-backend (gptel-make-ollama "ollama"
-                         :stream t
-                         :host "localhost:11434"
-                         :models '(gemma4:latest)))
-
-  (setq lmstudio-backend (gptel-make-openai "LM Studio"
-                           :host "localhost:1234"
-                           :protocol "http"
-                           :models '("local-model")))
-
-  (setq gptel-sources (list litellm-backend
-                            ollama-backend
-                            lmstudio-backend))
-
-  ;;(setq gptel-track-response nil)
-  (setq gptel-backend litellm-backend)
-  (setq gptel-model "claude-sonnet-5-5"))
-
-(use-package gptel-prompts
-  :vc (gptel-prompts :url "https://github.com/jwiegley/gptel-prompts"
-                     :branch "main"
-                     :rev :newest)
-  :after (gptel)
-  :demand t
-  :config
-  (gptel-prompts-update)
-  (gptel-prompts-add-update-watchers))
-
 (defun agent-shell-antigravity-bootstrap (&optional force)
   "Download and install the latest Antigravity ACP server binary."
   (interactive "P")
@@ -106,6 +59,53 @@
   :vc (:url "https://github.com/editor-code-assistant/eca-emacs" :rev :newest)
   :commands
   (eca))
+
+(use-package gptel
+  :commands
+  (gptel gptel-menu gptel-send)
+  :defines
+  (gptel-model
+   gptel-backend)
+  :functions
+  (gptel-make-ollama)
+  :custom
+  (gptel-default-mode 'markdown-mode)
+  :config
+  (setq litellm-backend
+        (gptel-make-openai "litellm"
+          :host (plist-get (car (auth-source-search :user "apikey" :max 1)) :host)
+          :protocol "https"
+          :endpoint "/v1/chat/completions"
+          :key 'gptel-api-key-from-auth-source
+          :models '(gemini-3.8-flash claude-haiku-5-5 claude-sonnet-5-5)))
+
+  (setq ollama-backend (gptel-make-ollama "ollama"
+                         :stream t
+                         :host "localhost:11434"
+                         :models '(gemma4:latest)))
+
+  (setq lmstudio-backend (gptel-make-openai "LM Studio"
+                           :host "localhost:1234"
+                           :protocol "http"
+                           :models '("local-model")))
+
+  (setq gptel-sources (list litellm-backend
+                            ollama-backend
+                            lmstudio-backend))
+
+  ;;(setq gptel-track-response nil)
+  (setq gptel-backend litellm-backend)
+  (setq gptel-model "claude-sonnet-5-5"))
+
+(use-package gptel-prompts
+  :vc (gptel-prompts :url "https://github.com/jwiegley/gptel-prompts"
+                     :branch "main"
+                     :rev :newest)
+  :after (gptel)
+  :demand t
+  :config
+  (gptel-prompts-update)
+  (gptel-prompts-add-update-watchers))
 
 (provide 'setup-ai)
 ;;; setup-ai.el ends here

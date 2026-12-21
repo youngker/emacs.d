@@ -6,6 +6,42 @@
   :hook
   (after-init . global-clipetty-mode))
 
+(use-package eshell
+  :ensure nil
+  :defines
+  (eshell-highlight-prompt
+   eshell-prompt-function
+   eshell-prompt-regexp)
+  :functions
+  (magit-get-current-branch
+   eshell/pwd)
+  :preface
+  (defun my-eshell-prompt-function ()
+    (require 'magit)
+    (concat
+     "\n"
+     (propertize (user-login-name) 'face '(:foreground "#D08770")) " at "
+     (propertize (system-name) 'face '(:foreground "#EBCB8B")) " in "
+     (propertize (abbreviate-file-name (eshell/pwd)) 'face '(:foreground "#A3BE8C"))
+     (and (magit-get-current-branch)
+          (concat " on " (propertize (magit-get-current-branch) 'face '(:foreground "#B48EAD")))) "\n$ "))
+  :hook
+  (eshell-mode . (lambda () (setq show-trailing-whitespace nil)))
+  :config
+  (setq eshell-highlight-prompt nil
+        eshell-prompt-function 'my-eshell-prompt-function
+        eshell-prompt-regexp "^$ "))
+
+(use-package ghostel
+  :commands
+  ghostel
+  :bind
+  ("C-x m" . ghostel)
+  :hook
+  (ghostel-mode . (lambda ()
+                    (setq-local global-hl-line-mode nil)
+                    (setq show-trailing-whitespace nil))))
+
 (use-package term
   :ensure nil
   :preface
@@ -58,16 +94,6 @@
   (vterm-mode . (lambda ()
                   (setq-local global-hl-line-mode nil)
                   (setq show-trailing-whitespace nil))))
-
-(use-package ghostel
-  :commands
-  ghostel
-  :bind
-  ("C-x m" . ghostel)
-  :hook
-  (ghostel-mode . (lambda ()
-                    (setq-local global-hl-line-mode nil)
-                    (setq show-trailing-whitespace nil))))
 
 (provide 'setup-terminal)
 ;;; setup-terminal.el ends here

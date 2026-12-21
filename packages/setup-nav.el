@@ -1,4 +1,4 @@
-;;; setup-consult.el -*- lexical-binding: t; -*-
+;;; setup-nav.el -*- lexical-binding: t; -*-
 ;;; Commentary:
 ;;; Code:
 
@@ -41,5 +41,27 @@
   :hook
   (embark-collect-mode . consult-preview-at-point-mode))
 
-(provide 'setup-consult)
-;;; setup-consult.el ends here
+(use-package orderless
+  :after vertico
+  :custom
+  (completion-styles '(orderless basic))
+  (completion-category-defaults nil)
+  (completion-category-overrides '((file (styles basic partial-completion)))))
+
+(use-package vertico
+  :defines
+  (vertico-map)
+  :functions
+  (vertico-mode)
+  :init
+  (vertico-mode)
+  :bind
+  (:map vertico-map
+   ("C-j" . vertico-insert)
+   ("C-l" . vertico-directory-delete-word))
+  :custom
+  (vertico-cycle t)
+  (vertico-resize nil))
+
+(provide 'setup-nav)
+;;; setup-nav.el ends here
