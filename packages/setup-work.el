@@ -19,6 +19,8 @@
       (unless entry
         (user-error "Jira authinfo entry not found"))
 
+      (setq jira-start-date-field "customfield_10015"
+            jira-end-date-field   "customfield_10639")
       (setq jira-authinfo-host (plist-get entry :host)
             jira-login (plist-get entry :user)
             jira-token (plist-get entry :secret)

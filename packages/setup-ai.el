@@ -37,17 +37,21 @@
   (agent-shell agent-shell-goose-start-agent)
   :config
   (agent-shell-toggle-logging)
+  (setq agent-shell-anthropic-default-model-id "sonnet")
   (setq agent-shell-anthropic-authentication
         (agent-shell-anthropic-make-authentication
-         :api-key (lambda ()
-                    (auth-source-pick-first-password :user "apikey"))))
+         :login t
+         ;;         :api-key (lambda () (auth-source-pick-first-password :user "apikey"))
+         ))
   (setq agent-shell-anthropic-claude-environment
-        (agent-shell-make-environment-variables
-         "ANTHROPIC_BASE_URL" (concat "https://" (plist-get (car (auth-source-search :user "apikey" :max 1)) :host))
-         "ANTHROPIC_MODEL" "claude-haiku-4-5"
-         "CLAUDE_MODEL" "claude-haiku-4-5"
-         "CLAUDE_CODE_SUBAGENT_MODEL" "claude-haiku-4-5"
-         "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY" "1"))
+        (agent-shell-make-environment-variables :inherit-env t)
+        ;; (agent-shell-make-environment-variables
+        ;;  "ANTHROPIC_BASE_URL" (concat "https://" (plist-get (car (auth-source-search :user "apikey" :max 1)) :host))
+        ;;  "ANTHROPIC_MODEL" "claude-haiku-4-5"
+        ;;  "CLAUDE_MODEL" "claude-haiku-4-5"
+        ;;  "CLAUDE_CODE_SUBAGENT_MODEL" "claude-haiku-4-5"
+        ;;  "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY" "1")
+        )
   (setq agent-shell-antigravity-authentication
         (agent-shell-antigravity-make-authentication :login t))
   (setq agent-shell-google-authentication

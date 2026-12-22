@@ -66,27 +66,20 @@
 (require 'tabulated-list)
 (require 'ansi-color)
 
+(declare-function org-read-date "org")
+
+;;;; Options
+
 (defgroup jira nil
   "Emacs frontend for jira-cli."
   :group 'tools
   :prefix "jira-")
 
+;;;;; Connection and jira-cli config
+
 (defcustom jira-executable "jira"
   "Name or path of the jira-cli executable."
   :type 'string)
-
-(defcustom jira-project nil
-  "Default project key.
-Used by `jira-init', as -p for `jira-list' and to expand bare issue numbers.
-Nil uses the project in the jira-cli config."
-  :type '(choice (const nil) string))
-
-(defcustom jira-projects nil
-  "Project keys you work with, e.g. (\"APTEAM\" \"OPS\" \"WEB\").
-When non-nil, `jira-list' shows all of them at once (scope ALL) and
-`jira-switch-project' switches between them.  A bare issue number then asks
-which project it belongs to."
-  :type '(repeat string))
 
 (defcustom jira-server nil
   "Jira server URL for `jira-init', e.g. \"https://org.atlassian.net\".
@@ -122,17 +115,20 @@ When nil, the token is looked up in authinfo (see `jira-authinfo-host')."
   "Value of JIRA_AUTH_TYPE: `basic' (Cloud API token), `bearer' (PAT) ..."
   :type 'string)
 
-(defcustom jira-default-jql
-  "assignee = currentUser() AND resolution = Unresolved"
-  "JQL query used by `jira-list'.  Nil or empty means the jira-cli default.
-A trailing ORDER BY clause is allowed: it is converted to --order-by."
+;;;;; Projects and issues
+
+(defcustom jira-project nil
+  "Default project key.
+Used by `jira-init', as -p for `jira-list' and to expand bare issue numbers.
+Nil uses the project in the jira-cli config."
   :type '(choice (const nil) string))
 
-(defcustom jira-order-by "updated"
-  "Field passed as --order-by to `jira issue list'.  Nil uses the default.
-Overridden by an ORDER BY clause in the JQL.  jira-cli sorts descending
-unless told otherwise."
-  :type '(choice (const nil) string))
+(defcustom jira-projects nil
+  "Project keys you work with, e.g. (\"APTEAM\" \"OPS\" \"WEB\").
+When non-nil, `jira-list' shows all of them at once (scope ALL) and
+`jira-switch-project' switches between them.  A bare issue number then asks
+which project it belongs to."
+  :type '(repeat string))
 
 (defcustom jira-states '("To Do" "In Progress" "In Review" "Done")
   "Candidate status names offered by `jira-move'."
@@ -156,15 +152,19 @@ It must be listed under issue.fields.custom in the jira-cli config."
   "Field set by `jira-set-end-date'.  See `jira-start-date-field'."
   :type '(choice (const nil) string))
 
-(defcustom jira-view-comments 10
-  "Number of comments shown by `jira-view'.  0 shows none."
-  :type 'integer)
+;;;;; List
 
-(defcustom jira-prefill-description t
-  "If non-nil, `jira-edit-description' pre-fills the current description.
-This only works when jira-cli returns the description as plain text.  When it
-cannot, the buffer starts empty and the whole description gets replaced."
-  :type 'boolean)
+(defcustom jira-default-jql
+  "assignee = currentUser() AND resolution = Unresolved"
+  "JQL query used by `jira-list'.  Nil or empty means the jira-cli default.
+A trailing ORDER BY clause is allowed: it is converted to --order-by."
+  :type '(choice (const nil) string))
+
+(defcustom jira-order-by "updated"
+  "Field passed as --order-by to `jira issue list'.  Nil uses the default.
+Overridden by an ORDER BY clause in the JQL.  jira-cli sorts descending
+unless told otherwise."
+  :type '(choice (const nil) string))
 
 (defcustom jira-epics-jql "issuetype = Epic AND resolution = Unresolved"
   "JQL query used by `jira-epics' to list epics."
@@ -181,23 +181,94 @@ The order of projects follows `jira-projects'; within a project the order
 from the server (see `jira-order-by') is kept.  Toggle with G."
   :type 'boolean)
 
-(defconst jira--key-regexp "\\`[A-Z][A-Z0-9_]*-[0-9]+\\'")
+;;;;; View and editing
 
-(defvar-local jira-list--jql nil)
-(defvar-local jira-view--key nil)
-(defvar-local jira-list--scope nil)
-(defvar-local jira-list--epic nil)
-(defvar-local jira-list--entries nil)
-(defvar-local jira-list--group nil)
-(defvar-local jira-list--next nil)
-(defvar jira--jql-history nil)
+(defcustom jira-view-comments 10
+  "Number of comments shown by `jira-view'.  0 shows none."
+  :type 'integer)
+
+(defcustom jira-view-show-worklog t
+  "If non-nil, `jira-view' appends time tracking and worklog entries.
+They are read from the raw JSON of the issue, which costs one extra
+jira-cli call per view.  Jira only embeds the first 20 worklogs in an issue."
+  :type 'boolean)
+
+(defcustom jira-prefill-description t
+  "If non-nil, `jira-edit-description' pre-fills the current description.
+This only works when jira-cli returns the description as plain text.  When it
+cannot, the buffer starts empty and the whole description gets replaced."
+  :type 'boolean)
+
+(defcustom jira-worklog-ask-started t
+  "If non-nil, `jira-worklog' always asks for the start time.
+The default answer is the current time, so RET alone logs work as of now.
+When nil, the start time is only asked with a prefix argument."
+  :type 'boolean)
+
+;;;; Internal state
+
+(defconst jira--key-regexp "\\`[A-Z][A-Z0-9_]*-[0-9]+\\'"
+  "Regexp matching a whole issue key such as PROJ-123.")
+
+(defconst jira--list-buffer "*jira-list*"
+  "Name of the main issue list buffer.")
+
+(defvar jira--jql-history nil
+  "Minibuffer history of JQL queries.")
+
 (defvar jira--scope nil
   "Current list scope: a project key, \"ALL\", or nil for the default.")
+
+(defvar-local jira-list--jql nil "JQL query of this list buffer.")
+(defvar-local jira-list--scope nil "Project scope of this list buffer.")
+(defvar-local jira-list--epic nil "Epic key whose issues this buffer lists.")
+(defvar-local jira-list--entries nil "Issues fetched so far, in server order.")
+(defvar-local jira-list--group nil "Non-nil when grouping by project.")
+(defvar-local jira-list--next nil "Offset of the next page, or nil.")
+(defvar-local jira-view--key nil "Issue key shown in this view buffer.")
+(defvar-local jira-compose--submit nil "(FUNCTION . ALLOW-EMPTY) for submit.")
+
+;;;; Utilities
 
 (defun jira--scope ()
   "Return the effective list scope: a project key or \"ALL\"."
   (or jira--scope
       (if jira-projects "ALL" jira-project)))
+
+(defun jira--last-line (text)
+  "Return the last non-empty line of TEXT."
+  (or (car (last (split-string (string-trim text) "\n" t))) ""))
+
+(defun jira--output-note (text &optional prefix)
+  "Return \" (PREFIX<last line of TEXT>)\", or \"\" when TEXT is blank."
+  (if (string-blank-p text)
+      ""
+    (concat " (" prefix (jira--last-line text) ")")))
+
+(defun jira--read-nonempty (prompt what &optional initial)
+  "Read a string with PROMPT and INITIAL, trimmed.  Refuse empty WHAT."
+  (let ((s (string-trim (read-string prompt initial))))
+    (when (string-empty-p s)
+      (user-error "Empty %s" what))
+    s))
+
+(defun jira--parse-json (text)
+  "Parse JSON TEXT into alists and lists, or return nil."
+  (when (fboundp 'json-parse-string)
+    (condition-case nil
+        (json-parse-string text :object-type 'alist :array-type 'list
+                           :null-object nil :false-object nil)
+      (error nil))))
+
+(defun jira--project-of (key)
+  "Return the project part of issue KEY."
+  (car (split-string key "-")))
+
+(defun jira--key-number (key)
+  "Return the numeric part of issue KEY."
+  (if (string-match "-\\([0-9]+\\)\\'" key)
+      (string-to-number (match-string 1 key))
+    0))
 
 ;;;; Running jira-cli
 
@@ -212,10 +283,6 @@ from the server (see `jira-order-by') is kept.  Toggle with G."
         (let ((e (car (auth-source-search :host jira-authinfo-host
                                           :max 1 :require '(:secret)))))
           (and e (jira--secret (plist-get e :secret)))))))
-
-(defun jira--last-line (text)
-  "Return the last non-empty line of TEXT."
-  (or (car (last (split-string (string-trim text) "\n" t))) ""))
 
 (defun jira--report-error (args text code)
   "Show the failure of `jira ARGS' (output TEXT, exit CODE)."
@@ -234,6 +301,15 @@ from the server (see `jira-order-by') is kept.  Toggle with G."
     (pop-to-buffer buf)
     (message "jira failed (exit %s): %s" code (jira--last-line text))))
 
+(defun jira--process-environment ()
+  "Return `process-environment' with the variables jira-cli needs."
+  (let ((token (jira--token)))
+    (append (when token
+              (list (concat "JIRA_API_TOKEN=" token)
+                    (concat "JIRA_AUTH_TYPE=" jira-auth-type)))
+            (list "NO_COLOR=1")
+            process-environment)))
+
 (defun jira--run (args callback)
   "Run jira-cli with ARGS asynchronously.
 On success CALLBACK is called with the output string.  On failure the error
@@ -241,40 +317,135 @@ is shown in the *jira-error* buffer."
   (unless (executable-find jira-executable)
     (user-error "Cannot find executable `%s' (set `jira-executable')"
                 jira-executable))
-  (let* ((token (jira--token))
-         (process-environment
-          (append (when token
-                    (list (concat "JIRA_API_TOKEN=" token)
-                          (concat "JIRA_AUTH_TYPE=" jira-auth-type)))
-                  (list "NO_COLOR=1")
-                  process-environment))
-         (cmd (append (list jira-executable)
-                      (when jira-config-file
-                        (list "--config" (expand-file-name jira-config-file)))
-                      args))
-         (out (generate-new-buffer " *jira-out*")))
-    (let ((proc
-           (make-process
-            :name "jira"
-            :buffer out
-            :command cmd
-            :connection-type 'pipe
-            :noquery t
-            :sentinel
-            (lambda (proc _event)
-              (when (memq (process-status proc) '(exit signal))
-                (let* ((code (process-exit-status proc))
-                       (ok (and (eq (process-status proc) 'exit)
-                                (zerop code)))
-                       (text (ansi-color-filter-apply
-                              (with-current-buffer out (buffer-string)))))
-                  (kill-buffer out)
-                  (if ok
-                      (funcall callback text)
-                    (jira--report-error args text code))))))))
-      ;; No command here reads stdin; if jira-cli prompts anyway it gets EOF
-      ;; and fails with a message instead of hanging.
-      (process-send-eof proc))))
+  (let* ((process-environment (jira--process-environment))
+         (out (generate-new-buffer " *jira-out*"))
+         (proc
+          (make-process
+           :name "jira"
+           :buffer out
+           :command (append (list jira-executable)
+                            (when jira-config-file
+                              (list "--config"
+                                    (expand-file-name jira-config-file)))
+                            args)
+           :connection-type 'pipe
+           :noquery t
+           :sentinel
+           (lambda (proc _event)
+             (when (memq (process-status proc) '(exit signal))
+               (let ((code (process-exit-status proc))
+                     (ok (and (eq (process-status proc) 'exit)
+                              (zerop (process-exit-status proc))))
+                     (text (ansi-color-filter-apply
+                            (with-current-buffer out (buffer-string)))))
+                 (kill-buffer out)
+                 (if ok
+                     (funcall callback text)
+                   (jira--report-error args text code))))))))
+    ;; No command here reads stdin; if jira-cli prompts anyway it gets EOF
+    ;; and fails with a message instead of hanging.
+    (process-send-eof proc)))
+
+(defun jira--run-and-refresh (key args fmt &rest fmt-args)
+  "Run jira-cli with ARGS, then show FMT with FMT-ARGS and refresh KEY's views."
+  (jira--run args
+             (lambda (_text)
+               (apply #'message fmt fmt-args)
+               (jira--refresh-views key))))
+
+;;;; jira-cli config files
+
+(defun jira--config-path ()
+  "Return the jira-cli config file that is in effect."
+  (expand-file-name
+   (or jira-config-file
+       (getenv "JIRA_CONFIG_FILE")
+       "~/.config/.jira/.config.yml")))
+
+(defun jira--main-project ()
+  "Return the project whose config is the main jira-cli config file."
+  (or jira-project (car jira-projects)))
+
+(defun jira--project-config (project)
+  "Return the jira-cli config file name for PROJECT.
+The main project uses the config in effect; any other project PROJ uses a
+file next to it with \"-PROJ\" added to the name."
+  (let ((main (jira--config-path)))
+    (if (equal project (jira--main-project))
+        main
+      (concat (file-name-sans-extension main) "-" project
+              (file-name-extension main t)))))
+
+(defun jira--yaml-value (name entry)
+  "Return the value of key NAME in the YAML list item ENTRY, or nil."
+  (when (string-match (format "^[ -]*%s: *\\(.*\\)$" name) entry)
+    (let ((v (string-trim (match-string 1 entry) "[ \t\r\"']+" "[ \t\r\"']+")))
+      (unless (string-empty-p v) v))))
+
+(defun jira--config-subtask-type (file)
+  "Return the sub-task issue type listed in the jira-cli config FILE, or nil.
+Like jira-cli itself, prefer the handle of the type over its name."
+  (when (file-readable-p file)
+    (with-temp-buffer
+      (insert-file-contents file)
+      (let ((case-fold-search nil))
+        (when (and (re-search-forward "^issue:" nil t)
+                   (re-search-forward "^\\( +\\)types: *\r?$" nil t))
+          (let ((indent (length (match-string 1)))
+                (beg (point)))
+            (forward-line 1)
+            (while (and (not (eobp))
+                        (or (looking-at-p " *- ")
+                            (> (current-indentation) indent)))
+              (forward-line 1))
+            (seq-some (lambda (entry)
+                        (and (equal (jira--yaml-value "subtask" entry) "true")
+                             (or (jira--yaml-value "handle" entry)
+                                 (jira--yaml-value "name" entry))))
+                      (split-string (buffer-substring beg (point))
+                                    "^ *- " t))))))))
+
+(defun jira--field-key (config field)
+  "Return the field key meant by FIELD, a key or a name listed in CONFIG."
+  (if (string-match-p "\\`\\(customfield_[0-9]+\\|duedate\\)\\'" field)
+      field
+    (let (keys)
+      (with-temp-buffer
+        (insert-file-contents config)
+        (dolist (entry (split-string (buffer-string) "^ *- " t))
+          (let ((key (jira--yaml-value "key" entry))
+                (name (jira--yaml-value "name" entry)))
+            (when (and key name (string= (downcase name) (downcase field)))
+              (push key keys)))))
+      (cond ((null keys) (user-error "No field named %s in %s" field config))
+            ((cdr keys)
+             (user-error "Several fields are named %s; set one of these keys: %s"
+                         field (string-join (nreverse keys) ", ")))
+            (t (car keys))))))
+
+(defun jira--date-config (config key)
+  "Return a copy of CONFIG that lists field KEY under a unique name.
+jira-cli takes field names only and writes to every field of a name, and it
+edits only listed fields, which \"duedate\" is not.  The copy gets an entry
+named \"jira-el-date\" for KEY and is written next to CONFIG."
+  (let ((copy (concat (file-name-sans-extension config) "-jira-el.yml")))
+    (with-temp-buffer
+      (insert-file-contents config)
+      (let ((case-fold-search nil))
+        (unless (re-search-forward "^\\( +\\)custom: *\\(\\[\\]\\)? *\r?$" nil t)
+          (user-error "No issue.fields.custom in %s" config))
+        (when (match-beginning 2)
+          (delete-region (match-beginning 2) (match-end 2)))
+        (let ((indent (if (looking-at "\r?\n\\( *\\)- ")
+                          (match-string 1)
+                        (concat (match-string 1) "    "))))
+          (end-of-line)
+          (insert "\n" indent "- name: jira-el-date\n"
+                  indent "  key: " key "\n"
+                  indent "  schema:\n"
+                  indent "    datatype: date")))
+      (write-region nil nil copy nil 'silent))
+    copy))
 
 ;;;; Issue keys
 
@@ -299,9 +470,8 @@ is shown in the *jira-error* buffer."
 
 (defun jira--key-at-point ()
   "Return the issue key of the list line or view buffer, or nil."
-  (cond
-   ((and (derived-mode-p 'jira-list-mode) (tabulated-list-get-id)))
-   (jira-view--key)))
+  (or (and (derived-mode-p 'jira-list-mode) (tabulated-list-get-id))
+      jira-view--key))
 
 (defun jira--text-key-at-point ()
   "Return text that looks like an issue key at point, or nil.
@@ -323,13 +493,12 @@ Only used as a default answer: things like UTF-8 look like keys too."
 
 ;;;; Compose buffer
 
-(defvar-local jira-compose--submit nil)
-
 (defvar jira-compose-mode-map
   (let ((map (make-sparse-keymap)))
     (define-key map (kbd "C-c C-c") #'jira-compose-submit)
     (define-key map (kbd "C-c C-k") #'jira-compose-cancel)
-    map))
+    map)
+  "Keymap for `jira-compose-mode'.")
 
 (define-derived-mode jira-compose-mode text-mode "Jira-Compose"
   "Mode for writing text sent to Jira.")
@@ -352,10 +521,9 @@ ALLOW-EMPTY."
 (defun jira-compose-submit ()
   "Send the text of this buffer to Jira."
   (interactive)
-  (let ((text (string-trim-right (buffer-string)))
-        (fn (car jira-compose--submit))
-        (allow-empty (cdr jira-compose--submit)))
-    (when (and (not allow-empty) (string-empty-p (string-trim text)))
+  (pcase-let ((text (string-trim-right (buffer-string)))
+              (`(,fn . ,allow-empty) jira-compose--submit))
+    (when (and (not allow-empty) (string-blank-p text))
       (user-error "Empty text"))
     (quit-window t)
     (funcall fn text)))
@@ -366,63 +534,87 @@ ALLOW-EMPTY."
   (quit-window t)
   (message "jira: cancelled"))
 
-;;;; List
+;;;; Key maps
 
-(defvar jira-list-mode-map
+(defconst jira--issue-bindings
+  '(("c" . jira-comment)
+    ("e" . jira-edit-description)
+    ("s" . jira-edit-summary)
+    ("m" . jira-move)
+    ("t" . jira-worklog)
+    ("N" . jira-create-subtask)
+    ("d" . jira-set-due-date)
+    ("a" . jira-assign)
+    ("b" . jira-set-start-date)
+    ("f" . jira-set-end-date)
+    ("w" . jira-copy-key))
+  "Bindings for commands acting on one issue, shared by every key map.")
+
+(defun jira--make-map (parent &rest bindings)
+  "Return a key map with PARENT, `jira--issue-bindings' and BINDINGS.
+Each of BINDINGS is a list of (KEY . COMMAND) pairs; later ones win."
   (let ((map (make-sparse-keymap)))
-    (set-keymap-parent map tabulated-list-mode-map)
-    (define-key map (kbd "RET") #'jira-view)
-    (define-key map (kbd "g") #'jira-list-refresh)
-    (define-key map (kbd "/") #'jira-list-search)
-    (define-key map (kbd "P") #'jira-switch-project)
-    (define-key map (kbd "G") #'jira-list-toggle-group)
-    (define-key map (kbd "E") #'jira-epic-issues)
-    (define-key map (kbd "M") #'jira-list-more)
-    (define-key map (kbd "c") #'jira-comment)
-    (define-key map (kbd "e") #'jira-edit-description)
-    (define-key map (kbd "s") #'jira-edit-summary)
-    (define-key map (kbd "m") #'jira-move)
-    (define-key map (kbd "t") #'jira-worklog)
-    (define-key map (kbd "+") #'jira-create)
-    (define-key map (kbd "N") #'jira-create-subtask)
-    (define-key map (kbd "d") #'jira-set-due-date)
-    (define-key map (kbd "a") #'jira-assign)
-    (define-key map (kbd "b") #'jira-set-start-date)
-    (define-key map (kbd "f") #'jira-set-end-date)
-    (define-key map (kbd "w") #'jira-copy-key)
+    (when parent
+      (set-keymap-parent map parent))
+    (dolist (b (apply #'append jira--issue-bindings bindings))
+      (define-key map (kbd (car b)) (cdr b)))
     map))
 
-(define-derived-mode jira-list-mode tabulated-list-mode "Jira-List"
-  "Major mode listing Jira issues.
-\\{jira-list-mode-map}"
-  (setq tabulated-list-format
-        [("Key" 12 jira--key<) ("Summary" 64 t) ("Status" 14 t) ("Assignee" 18 t)])
-  (setq tabulated-list-padding 1)
-  (tabulated-list-init-header))
+(defvar jira-list-mode-map
+  (jira--make-map tabulated-list-mode-map
+                  '(("RET" . jira-view)
+                    ("g" . jira-list-refresh)
+                    ("/" . jira-list-search)
+                    ("P" . jira-switch-project)
+                    ("G" . jira-list-toggle-group)
+                    ("E" . jira-epic-issues)
+                    ("M" . jira-list-more)
+                    ("+" . jira-create)))
+  "Keymap for `jira-list-mode'.")
+
+(defvar jira-view-mode-map
+  (jira--make-map special-mode-map
+                  '(("g" . jira-view-refresh)
+                    ("E" . jira-epic-issues)))
+  "Keymap for `jira-view-mode'.")
+
+(defvar jira-command-map
+  (jira--make-map nil
+                  '(("l" . jira-list)
+                    ("p" . jira-switch-project)
+                    ("v" . jira-view)
+                    ("E" . jira-epics)
+                    ("C" . jira-epic-issues)
+                    ("n" . jira-create)
+                    ("i" . jira-init)))
+  "Keymap for jira commands.  Bind it, e.g. to `C-c j'.")
+
+;;;; Issue list
+
+;;;;; Fetching and parsing
 
 (defun jira--clean-cell (s)
   "Return S as a single line of text for a list column."
   (string-trim (replace-regexp-in-string "[\t\r\n]+" " " (or s ""))))
 
+(defun jira--issue-entry (issue)
+  "Return the tabulated list entry of ISSUE (parsed JSON), or nil."
+  (let ((key (alist-get 'key issue))
+        (f (alist-get 'fields issue)))
+    (when (and (stringp key) (string-match-p jira--key-regexp key))
+      (list key
+            (vector key
+                    (jira--clean-cell (alist-get 'summary f))
+                    (jira--clean-cell (alist-get 'name (alist-get 'status f)))
+                    (jira--clean-cell
+                     (alist-get 'displayName (alist-get 'assignee f))))))))
+
 (defun jira--parse-list (text)
   "Parse the --raw JSON TEXT of an issue list into list entries, or nil."
   (let ((obj (jira--parse-json text)))
     (condition-case nil
-        (let (entries)
-          (dolist (issue (or (alist-get 'issues obj) obj))
-            (let ((key (alist-get 'key issue))
-                  (f (alist-get 'fields issue)))
-              (when (and (stringp key) (string-match-p jira--key-regexp key))
-                (push (list key
-                            (vector key
-                                    (jira--clean-cell (alist-get 'summary f))
-                                    (jira--clean-cell
-                                     (alist-get 'name (alist-get 'status f)))
-                                    (jira--clean-cell
-                                     (alist-get 'displayName
-                                                (alist-get 'assignee f)))))
-                      entries))))
-          (nreverse entries))
+        (delq nil (mapcar #'jira--issue-entry
+                          (or (alist-get 'issues obj) obj)))
       (error nil))))
 
 (defun jira--split-order-by (jql)
@@ -438,47 +630,49 @@ Return (JQL FIELD DIRECTION).  FIELD and DIRECTION are nil when absent."
               (and (match-string 2 jql) (upcase (match-string 2 jql))))
       (list jql nil nil))))
 
+(defun jira--paginate-args (from)
+  "Return the --paginate arguments for a page starting at offset FROM."
+  (list "--paginate" (format "%d:%d" (or from 0) jira-list-page-size)))
+
 (defun jira--list-args (jql &optional scope from)
-  "Return the `jira issue list' arguments for JQL within SCOPE.
+  "Return the `jira issue list' arguments for JQL within SCOPE, from FROM.
 SCOPE is a project key, or \"ALL\" for every project in `jira-projects'
 \(done with a project clause in the JQL and no -p, as jira-cli does for
 `-q\"project IS NOT EMPTY\"')."
-  (let* ((scope (or scope (jira--scope)))
-         (all (and (equal scope "ALL") jira-projects t))
-         (project (cond (all nil)
-                        ((equal scope "ALL") jira-project)
-                        (t scope)))
-         (parts (jira--split-order-by jql))
-         (where (string-trim (or (nth 0 parts) "")))
-         (field (or (nth 1 parts) jira-order-by))
-         (dir (nth 2 parts))
-         (clause (when all
-                   (format "project in (%s)"
-                           (mapconcat #'identity jira-projects ", ")))))
-    (when clause
-      (setq where (if (string-empty-p where)
-                      clause
-                    (concat clause " AND (" where ")"))))
+  (pcase-let* ((scope (or scope (jira--scope)))
+               (all (and (equal scope "ALL") jira-projects t))
+               (project (cond (all nil)
+                              ((equal scope "ALL") jira-project)
+                              (t scope)))
+               (`(,where ,field ,dir) (jira--split-order-by jql))
+               (where (string-trim (or where "")))
+               (field (or field jira-order-by)))
+    (when all
+      (let ((clause (format "project in (%s)" (string-join jira-projects ", "))))
+        (setq where (if (string-empty-p where)
+                        clause
+                      (concat clause " AND (" where ")")))))
     (append (list "issue" "list" "--raw")
-            (list "--paginate" (format "%d:%d" (or from 0) jira-list-page-size))
-            (when project
-              (list "-p" project))
-            (when field
-              (list "--order-by" field))
-            (when (equal dir "ASC")
-              (list "--reverse"))
-            (unless (string-empty-p where)
-              (list "-q" where)))))
+            (jira--paginate-args from)
+            (when project (list "-p" project))
+            (when field (list "--order-by" field))
+            (when (equal dir "ASC") (list "--reverse"))
+            (unless (string-empty-p where) (list "-q" where)))))
 
-(defun jira--project-of (key)
-  "Return the project part of issue KEY."
-  (car (split-string key "-")))
+(defun jira--epic-args (epic from)
+  "Return the `jira epic list' arguments for the issues of EPIC at offset FROM."
+  (append (list "epic" "list" epic "--raw")
+          (jira--paginate-args from)
+          (list "-p" (jira--project-of epic))))
 
-(defun jira--key-number (key)
-  "Return the numeric part of issue KEY."
-  (if (string-match "-\\([0-9]+\\)\\'" key)
-      (string-to-number (match-string 1 key))
-    0))
+(defun jira--fetch-args (buf jql from)
+  "Return the jira-cli arguments that fill list buffer BUF."
+  (let ((epic (buffer-local-value 'jira-list--epic buf)))
+    (if epic
+        (jira--epic-args epic from)
+      (jira--list-args jql (buffer-local-value 'jira-list--scope buf) from))))
+
+;;;;; Ordering
 
 (defun jira--key< (a b)
   "Sort predicate for list entries A and B: by project, then issue number."
@@ -504,47 +698,54 @@ SCOPE is a project key, or \"ALL\" for every project in `jira-projects'
                 (if (= ra rb) (string< pa pb) (< ra rb)))))
     entries))
 
-(defun jira--epic-args (epic from)
-  "Return the `jira epic list' arguments for the issues of EPIC at offset FROM."
-  (append (list "epic" "list" epic "--raw")
-          (list "--paginate" (format "%d:%d" (or from 0) jira-list-page-size)
-                "-p" (jira--project-of epic))))
+(defun jira--list-redisplay ()
+  "Redisplay the entries of this list buffer."
+  (setq tabulated-list-entries (jira--arrange jira-list--entries))
+  (tabulated-list-print t))
 
-(defun jira--fetch-args (buf jql from)
-  "Return the jira-cli arguments that fill list buffer BUF."
-  (let ((epic (buffer-local-value 'jira-list--epic buf)))
-    (if epic
-        (jira--epic-args epic from)
-      (jira--list-args jql (buffer-local-value 'jira-list--scope buf) from))))
+;;;;; Mode and buffers
+
+(define-derived-mode jira-list-mode tabulated-list-mode "Jira-List"
+  "Major mode listing Jira issues.
+\\{jira-list-mode-map}"
+  (setq tabulated-list-format
+        [("Key" 12 jira--key<) ("Summary" 64 t) ("Status" 14 t) ("Assignee" 18 t)])
+  (setq tabulated-list-padding 1)
+  (tabulated-list-init-header))
 
 (defun jira--list-fetch (buf jql &optional from)
   "Fill list buffer BUF with the issues matching JQL, starting at offset FROM.
 With a non-zero FROM the issues are appended to those already shown."
-  (message "jira: loading issues...")
-  (jira--run
-   (jira--fetch-args buf jql from)
-   (lambda (text)
-     (when (buffer-live-p buf)
-       (with-current-buffer buf
-         (let ((new (jira--parse-list text)))
-           (setq jira-list--entries
-                 (if (and from (> from 0)) (append jira-list--entries new) new))
-           (setq jira-list--next
-                 (when (>= (length new) jira-list-page-size)
-                   (+ (or from 0) jira-list-page-size)))
-           (setq tabulated-list-entries (jira--arrange jira-list--entries))
-           (tabulated-list-print t)
-           (if new
-               (message "jira: %d issues%s" (length jira-list--entries)
-                        (if jira-list--next " (more available: press M)" ""))
-             (message "jira: no issues parsed%s"
-                      (if (string-blank-p text) ""
-                        (concat " (output: " (jira--last-line text) ")"))))))))))
+  (let ((from (or from 0)))
+    (message "jira: loading issues...")
+    (jira--run
+     (jira--fetch-args buf jql from)
+     (lambda (text)
+       (when (buffer-live-p buf)
+         (with-current-buffer buf
+           (let ((new (jira--parse-list text)))
+             (setq jira-list--entries
+                   (if (> from 0) (append jira-list--entries new) new))
+             (setq jira-list--next
+                   (when (>= (length new) jira-list-page-size)
+                     (+ from jira-list-page-size)))
+             (jira--list-redisplay)
+             (if new
+                 (message "jira: %d issues%s" (length jira-list--entries)
+                          (if jira-list--next " (more available: press M)" ""))
+               (message "jira: no issues parsed%s"
+                        (jira--output-note text "output: "))))))))))
+
+(defun jira--refresh-list ()
+  "Reload the main issue list buffer, if it exists."
+  (let ((l (get-buffer jira--list-buffer)))
+    (when (buffer-live-p l)
+      (jira--list-fetch l (buffer-local-value 'jira-list--jql l)))))
 
 (defun jira--open-list (jql &optional name epic)
-  "Open an issue list buffer NAME (default *jira-list*) for JQL.
+  "Open an issue list buffer NAME (default `jira--list-buffer') for JQL.
 With EPIC, an issue key, list the issues of that epic instead."
-  (let ((buf (get-buffer-create (or name "*jira-list*")))
+  (let ((buf (get-buffer-create (or name jira--list-buffer)))
         (scope (jira--scope)))
     (with-current-buffer buf
       (jira-list-mode)
@@ -554,6 +755,8 @@ With EPIC, an issue key, list the issues of that epic instead."
             jira-list--group (and (not epic) jira-list-group-by-project)))
     (pop-to-buffer-same-window buf)
     (jira--list-fetch buf jql)))
+
+;;;;; Commands
 
 ;;;###autoload
 (defun jira-list (&optional ask)
@@ -596,9 +799,11 @@ Keeps the current JQL when called from the list buffer."
   (interactive)
   (when (and (derived-mode-p 'jira-list-mode) jira-list--epic)
     (user-error "The project scope does not apply to the issues of an epic"))
-  (let* ((choices (append (when jira-projects '("ALL")) jira-projects
-                          (and (not (member jira-project jira-projects))
-                               jira-project (list jira-project))))
+  (let* ((choices (append (when jira-projects '("ALL"))
+                          jira-projects
+                          (and jira-project
+                               (not (member jira-project jira-projects))
+                               (list jira-project))))
          (choice (upcase
                   (string-trim
                    (if choices
@@ -623,8 +828,7 @@ Keeps the current JQL when called from the list buffer."
   "Toggle grouping of the issue list by project."
   (interactive)
   (setq jira-list--group (not jira-list--group))
-  (setq tabulated-list-entries (jira--arrange jira-list--entries))
-  (tabulated-list-print t)
+  (jira--list-redisplay)
   (message "jira: grouping by project %s" (if jira-list--group "on" "off")))
 
 (defun jira-list-refresh ()
@@ -632,43 +836,9 @@ Keeps the current JQL when called from the list buffer."
   (interactive)
   (jira--list-fetch (current-buffer) jira-list--jql))
 
-;;;; View
+;;;; Issue view
 
-(defvar jira-view-mode-map
-  (let ((map (make-sparse-keymap)))
-    (set-keymap-parent map special-mode-map)
-    (define-key map (kbd "g") #'jira-view-refresh)
-    (define-key map (kbd "c") #'jira-comment)
-    (define-key map (kbd "e") #'jira-edit-description)
-    (define-key map (kbd "s") #'jira-edit-summary)
-    (define-key map (kbd "m") #'jira-move)
-    (define-key map (kbd "t") #'jira-worklog)
-    (define-key map (kbd "E") #'jira-epic-issues)
-    (define-key map (kbd "N") #'jira-create-subtask)
-    (define-key map (kbd "d") #'jira-set-due-date)
-    (define-key map (kbd "a") #'jira-assign)
-    (define-key map (kbd "b") #'jira-set-start-date)
-    (define-key map (kbd "f") #'jira-set-end-date)
-    (define-key map (kbd "w") #'jira-copy-key)
-    map))
-
-(define-derived-mode jira-view-mode special-mode "Jira-View"
-  "Major mode showing one Jira issue.
-\\{jira-view-mode-map}")
-
-(defcustom jira-view-show-worklog t
-  "If non-nil, `jira-view' appends time tracking and worklog entries.
-They are read from the raw JSON of the issue, which costs one extra
-jira-cli call per view.  Jira only embeds the first 20 worklogs in an issue."
-  :type 'boolean)
-
-(defun jira--parse-json (text)
-  "Parse JSON TEXT into alists and lists, or return nil."
-  (when (fboundp 'json-parse-string)
-    (condition-case nil
-        (json-parse-string text :object-type 'alist :array-type 'list
-                           :null-object nil :false-object nil)
-      (error nil))))
+;;;;; Rendering
 
 (defun jira--adf-text (node)
   "Return the plain text of NODE, a string or an Atlassian Document Format tree."
@@ -685,6 +855,15 @@ jira-cli call per view.  Jira only embeds the first 20 worklogs in an issue."
   (if (stringp s)
       (replace-regexp-in-string "T" " " (substring s 0 (min 16 (length s))))
     "?"))
+
+(defun jira--format-worklog-entry (w)
+  "Return one line describing worklog W."
+  (let ((c (string-trim (jira--adf-text (alist-get 'comment w)))))
+    (format "%s  %-8s %s%s"
+            (jira--short-time (alist-get 'started w))
+            (or (alist-get 'timeSpent w) "")
+            (or (alist-get 'displayName (alist-get 'author w)) "")
+            (if (string-empty-p c) "" (concat "  - " c)))))
 
 (defun jira--format-worklog (raw)
   "Return a text section with time tracking and worklogs from RAW JSON, or nil."
@@ -703,37 +882,12 @@ jira-cli call per view.  Jira only embeds the first 20 worklogs in an issue."
                  (or (alist-get 'timeSpent tt) "-")))
        (if logs
            (concat
-            (mapconcat
-             (lambda (w)
-               (let ((c (string-trim (jira--adf-text (alist-get 'comment w)))))
-                 (format "%s  %-8s %s%s"
-                         (jira--short-time (alist-get 'started w))
-                         (or (alist-get 'timeSpent w) "")
-                         (or (alist-get 'displayName (alist-get 'author w)) "")
-                         (if (string-empty-p c) "" (concat "  - " c)))))
-             logs "\n")
+            (mapconcat #'jira--format-worklog-entry logs "\n")
             "\n"
             (if (and (numberp total) (> total (length logs)))
                 (format "(showing %d of %d worklogs)\n" (length logs) total)
               ""))
          "No worklogs.\n")))))
-
-(defun jira--append-worklog (buf key)
-  "Append the worklog section of issue KEY to view buffer BUF."
-  (jira--run
-   (list "issue" "view" key "--raw")
-   (lambda (raw)
-     (let ((section (jira--format-worklog raw)))
-       (when (and section (buffer-live-p buf))
-         (with-current-buffer buf
-           (let ((inhibit-read-only t))
-             (save-excursion
-               (goto-char (point-max))
-               (insert section)))))))))
-
-(defun jira--view-buffer-name (key)
-  "Return the view buffer name for KEY."
-  (format "*jira-issue: %s*" key))
 
 (defun jira--split-subtasks (block)
   "Return BLOCK, the rendered sub-task paragraph, with one sub-task per line.
@@ -747,11 +901,11 @@ previous entry, so keys mentioned in a summary do not split it."
          (start 0)
          (pos 0)
          entries)
-    (while (string-match "\u2022\\|\\_<[A-Z][A-Z0-9_]*-[0-9]+ " text pos)
+    (while (string-match "•\\|\\_<[A-Z][A-Z0-9_]*-[0-9]+ " text pos)
       (let ((beg (match-beginning 0)))
         (setq pos (match-end 0))
-        (when (and (/= (aref text beg) ?\u2022)
-                   (>= (seq-count (lambda (c) (= c ?\u2022))
+        (when (and (/= (aref text beg) ?•)
+                   (>= (seq-count (lambda (c) (= c ?•))
                                   (substring text start beg))
                        2))
           (push (substring text start beg) entries)
@@ -780,6 +934,29 @@ entries run together and wrap at arbitrary places."
             (insert (jira--split-subtasks block) "\n")))))
     (buffer-string)))
 
+;;;;; Mode and buffers
+
+(define-derived-mode jira-view-mode special-mode "Jira-View"
+  "Major mode showing one Jira issue.
+\\{jira-view-mode-map}")
+
+(defun jira--view-buffer-name (key)
+  "Return the view buffer name for KEY."
+  (format "*jira-issue: %s*" key))
+
+(defun jira--append-worklog (buf key)
+  "Append the worklog section of issue KEY to view buffer BUF."
+  (jira--run
+   (list "issue" "view" key "--raw")
+   (lambda (raw)
+     (let ((section (jira--format-worklog raw)))
+       (when (and section (buffer-live-p buf))
+         (with-current-buffer buf
+           (let ((inhibit-read-only t))
+             (save-excursion
+               (goto-char (point-max))
+               (insert section)))))))))
+
 (defun jira--view-fetch (buf key)
   "Fill view buffer BUF with issue KEY."
   (jira--run
@@ -797,6 +974,15 @@ entries run together and wrap at arbitrary places."
            (forward-line (1- line))))
        (when jira-view-show-worklog
          (jira--append-worklog buf key))))))
+
+(defun jira--refresh-views (key)
+  "Refresh the view buffer of KEY and the issue list, if they exist."
+  (let ((v (get-buffer (jira--view-buffer-name key))))
+    (when (buffer-live-p v)
+      (jira--view-fetch v key)))
+  (jira--refresh-list))
+
+;;;;; Commands
 
 ;;;###autoload
 (defun jira-view (&optional key)
@@ -818,35 +1004,21 @@ entries run together and wrap at arbitrary places."
   (interactive)
   (jira--view-fetch (current-buffer) jira-view--key))
 
-(defun jira--refresh-views (key)
-  "Refresh the view buffer of KEY and the issue list, if they exist."
-  (let ((v (get-buffer (jira--view-buffer-name key)))
-        (l (get-buffer "*jira-list*")))
-    (when (buffer-live-p v)
-      (jira--view-fetch v key))
-    (when (buffer-live-p l)
-      (with-current-buffer l
-        (jira--list-fetch l jira-list--jql)))))
-
-;;;; Editing
+;;;; Editing issues
 
 (defun jira--edit (key fields)
   "Run `jira issue edit KEY' with FIELDS (flag/value strings)."
-  (jira--run (append (list "issue" "edit" key) fields (list "--no-input"))
-             (lambda (_text)
-               (message "jira: %s updated" key)
-               (jira--refresh-views key))))
+  (jira--run-and-refresh key
+                         (append (list "issue" "edit" key) fields
+                                 (list "--no-input"))
+                         "jira: %s updated" key))
 
 (defun jira--description-from-raw (text)
   "Extract a plain-text description from the raw JSON TEXT, or nil.
 Returns nil when the description is structured (Atlassian Document Format)."
-  (when (fboundp 'json-parse-string)
-    (condition-case nil
-        (let* ((obj (json-parse-string text :object-type 'alist
-                                       :null-object nil :false-object nil))
-               (d (alist-get 'description (alist-get 'fields obj))))
-          (and (stringp d) d))
-      (error nil))))
+  (let ((d (alist-get 'description
+                      (alist-get 'fields (jira--parse-json text)))))
+    (and (stringp d) d)))
 
 ;;;###autoload
 (defun jira-edit-description (&optional key)
@@ -858,13 +1030,12 @@ The new text replaces the whole description."
     (jira--run
      (list "issue" "view" key "--raw")
      (lambda (raw)
-       (let* ((initial (and jira-prefill-description
-                            (jira--description-from-raw raw)))
-              (prefilled (and initial t)))
+       (let ((initial (and jira-prefill-description
+                           (jira--description-from-raw raw))))
          (jira--compose
           (format "description of %s" key) initial
           (lambda (body)
-            (when (or prefilled
+            (when (or initial
                       (y-or-n-p (format "Replace the whole description of %s? "
                                         key)))
               (jira--edit key (list "-b" body))))))))))
@@ -874,13 +1045,10 @@ The new text replaces the whole description."
   "Edit the title of issue KEY."
   (interactive)
   (let* ((key (or key (jira--read-key)))
-         (initial (and (derived-mode-p 'jira-list-mode)
-                       (tabulated-list-get-entry)
-                       (aref (tabulated-list-get-entry) 1)))
-         (summary (string-trim (read-string (format "Summary of %s: " key)
-                                            initial))))
-    (when (string-empty-p summary)
-      (user-error "Empty summary"))
+         (entry (and (derived-mode-p 'jira-list-mode)
+                     (tabulated-list-get-entry)))
+         (summary (jira--read-nonempty (format "Summary of %s: " key) "summary"
+                                       (and entry (aref entry 1)))))
     (jira--edit key (list "-s" summary))))
 
 ;;;###autoload
@@ -891,10 +1059,8 @@ The new text replaces the whole description."
     (jira--compose
      (format "comment on %s" key) nil
      (lambda (body)
-       (jira--run (list "issue" "comment" "add" key body)
-                  (lambda (_text)
-                    (message "jira: comment added to %s" key)
-                    (jira--refresh-views key)))))))
+       (jira--run-and-refresh key (list "issue" "comment" "add" key body)
+                              "jira: comment added to %s" key)))))
 
 ;;;###autoload
 (defun jira-move (&optional key)
@@ -905,125 +1071,33 @@ The new text replaces the whole description."
                  (completing-read (format "Move %s to: " key) jira-states))))
     (when (string-empty-p state)
       (user-error "Empty status"))
-    (jira--run (list "issue" "move" key state)
-               (lambda (_text)
-                 (message "jira: %s moved to %s" key state)
-                 (jira--refresh-views key)))))
+    (jira--run-and-refresh key (list "issue" "move" key state)
+                           "jira: %s moved to %s" key state)))
 
 ;;;###autoload
-(defun jira-create ()
-  "Create an issue: ask for type and summary, then write the description."
+(defun jira-assign (&optional key)
+  "Assign issue KEY.  Enter an e-mail or display name, or x for nobody."
   (interactive)
-  (let ((type (completing-read "Issue type: " jira-issue-types))
-        (summary (string-trim (read-string "Summary: "))))
-    (when (string-empty-p summary)
-      (user-error "Empty summary"))
-    (jira--compose
-     (format "description of new %s" type) nil
-     (lambda (body)
-       (jira--run (list "issue" "create" "-t" type "-s" summary
-                        "-b" body "--no-input")
-                  (lambda (text)
-                    (message "jira: %s" (jira--last-line text))
-                    (let ((l (get-buffer "*jira-list*")))
-                      (when (buffer-live-p l)
-                        (with-current-buffer l
-                          (jira--list-fetch l jira-list--jql)))))))
-     t)))
+  (let* ((key (or key (jira--read-key)))
+         (user (string-trim
+                (read-string
+                 (format "Assignee of %s (e-mail or name, x = nobody%s): "
+                         key (if jira-login (concat ", default " jira-login) ""))
+                 nil nil jira-login))))
+    (when (string-empty-p user)
+      (user-error "Empty assignee"))
+    (jira--run-and-refresh key (list "issue" "assign" key user)
+                           "jira: %s assigned to %s" key user)))
 
 ;;;###autoload
-;;;; Per-project config files
+(defun jira-copy-key ()
+  "Copy the issue key in the current context to the kill ring."
+  (interactive)
+  (let ((key (jira--read-key)))
+    (kill-new key)
+    (message "Copied %s" key)))
 
-(defun jira--main-project ()
-  "Return the project whose config is the main jira-cli config file."
-  (or jira-project (car jira-projects)))
-
-(defun jira--project-config (project)
-  "Return the jira-cli config file name for PROJECT.
-The main project uses the config in effect; any other project PROJ uses a
-file next to it with \"-PROJ\" added to the name."
-  (let ((main (jira--config-path)))
-    (if (equal project (jira--main-project))
-        main
-      (concat (file-name-sans-extension main) "-" project
-              (file-name-extension main t)))))
-
-(defun jira--yaml-value (name entry)
-  "Return the value of key NAME in the YAML list item ENTRY, or nil."
-  (when (string-match (format "^[ -]*%s: *\\(.*\\)$" name) entry)
-    (let ((v (string-trim (match-string 1 entry) "[ \t\r\"']+" "[ \t\r\"']+")))
-      (unless (string-empty-p v) v))))
-
-(defun jira--config-subtask-type (file)
-  "Return the sub-task issue type listed in the jira-cli config FILE, or nil.
-Like jira-cli itself, prefer the handle of the type over its name."
-  (when (file-readable-p file)
-    (with-temp-buffer
-      (insert-file-contents file)
-      (let ((case-fold-search nil))
-        (when (and (re-search-forward "^issue:" nil t)
-                   (re-search-forward "^\\( +\\)types: *\r?$" nil t))
-          (let ((indent (length (match-string 1)))
-                (beg (point))
-                found)
-            (forward-line 1)
-            (while (and (not (eobp))
-                        (or (looking-at-p " *- ")
-                            (> (current-indentation) indent)))
-              (forward-line 1))
-            (dolist (entry (split-string (buffer-substring beg (point))
-                                         "^ *- " t))
-              (when (and (not found)
-                         (equal (jira--yaml-value "subtask" entry) "true"))
-                (setq found (or (jira--yaml-value "handle" entry)
-                                (jira--yaml-value "name" entry)))))
-            found))))))
-
-;;;; Assignee and dates
-
-(declare-function org-read-date "org")
-
-(defun jira--field-key (config field)
-  "Return the field key meant by FIELD, a key or a name listed in CONFIG."
-  (if (string-match-p "\\`\\(customfield_[0-9]+\\|duedate\\)\\'" field)
-      field
-    (let (keys)
-      (with-temp-buffer
-        (insert-file-contents config)
-        (dolist (entry (split-string (buffer-string) "^ *- " t))
-          (let ((key (jira--yaml-value "key" entry))
-                (name (jira--yaml-value "name" entry)))
-            (when (and key name (string-equal-ignore-case name field))
-              (push key keys)))))
-      (cond ((null keys) (user-error "No field named %s in %s" field config))
-            ((cdr keys)
-             (user-error "Several fields are named %s; set one of these keys: %s"
-                         field (string-join (nreverse keys) ", ")))
-            (t (car keys))))))
-
-(defun jira--date-config (config key)
-  "Return a copy of CONFIG that lists field KEY under a unique name.
-jira-cli takes field names only and writes to every field of a name, and it
-edits only listed fields, which \"duedate\" is not.  The copy gets an entry
-named \"jira-el-date\" for KEY and is written next to CONFIG."
-  (let ((copy (concat (file-name-sans-extension config) "-jira-el.yml")))
-    (with-temp-buffer
-      (insert-file-contents config)
-      (let ((case-fold-search nil))
-        (unless (re-search-forward "^\\( +\\)custom: *\\(\\[\\]\\)? *\r?$" nil t)
-          (user-error "No issue.fields.custom in %s" config))
-        (when (match-beginning 2)
-          (delete-region (match-beginning 2) (match-end 2)))
-        (let ((indent (if (looking-at "\r?\n\\( *\\)- ")
-                          (match-string 1)
-                        (concat (match-string 1) "    "))))
-          (end-of-line)
-          (insert "\n" indent "- name: jira-el-date\n"
-                  indent "  key: " key "\n"
-                  indent "  schema:\n"
-                  indent "    datatype: date")))
-      (write-region nil nil copy nil 'silent))
-    copy))
+;;;;; Dates
 
 (defun jira--set-date (key label field variable)
   "Set date FIELD of issue KEY, called LABEL.  VARIABLE names its option."
@@ -1037,49 +1111,54 @@ named \"jira-el-date\" for KEY and is written next to CONFIG."
       (user-error "Cannot read %s" config))
     (let* ((field-key (jira--field-key config field))
            (date (org-read-date nil nil nil (format "%s of %s: " label key)))
+           ;; `jira--run' passes this file to jira-cli with --config.
            (jira-config-file (jira--date-config config field-key)))
       (jira--edit key (list "--custom" (concat "jira-el-date=" date))))))
 
+;;;###autoload
 (defun jira-set-due-date (&optional key)
   "Set the due date of issue KEY, picked from the calendar."
   (interactive)
   (jira--set-date key "Due date" "duedate" nil))
 
+;;;###autoload
 (defun jira-set-start-date (&optional key)
   "Set the start date of issue KEY, picked from the calendar."
   (interactive)
   (jira--set-date key "Start date" jira-start-date-field 'jira-start-date-field))
 
+;;;###autoload
 (defun jira-set-end-date (&optional key)
   "Set the end date of issue KEY, picked from the calendar."
   (interactive)
   (jira--set-date key "End date" jira-end-date-field 'jira-end-date-field))
 
-(defun jira-assign (&optional key)
-  "Assign issue KEY.  Enter an e-mail or display name, or x for nobody."
-  (interactive)
-  (let* ((key (or key (jira--read-key)))
-         (user (string-trim
-                (read-string
-                 (format "Assignee of %s (e-mail or name, x = nobody%s): "
-                         key (if jira-login (concat ", default " jira-login) ""))
-                 nil nil jira-login))))
-    (when (string-empty-p user)
-      (user-error "Empty assignee"))
-    (jira--run (list "issue" "assign" key user)
-               (lambda (_text)
-                 (message "jira: %s assigned to %s" key user)
-                 (jira--refresh-views key)))))
+;;;; Creating issues
 
+;;;###autoload
+(defun jira-create ()
+  "Create an issue: ask for type and summary, then write the description."
+  (interactive)
+  (let ((type (completing-read "Issue type: " jira-issue-types))
+        (summary (jira--read-nonempty "Summary: " "summary")))
+    (jira--compose
+     (format "description of new %s" type) nil
+     (lambda (body)
+       (jira--run (list "issue" "create" "-t" type "-s" summary
+                        "-b" body "--no-input")
+                  (lambda (text)
+                    (message "jira: %s" (jira--last-line text))
+                    (jira--refresh-list))))
+     t)))
+
+;;;###autoload
 (defun jira-create-subtask (&optional parent)
   "Create a sub-task of issue PARENT: ask for a summary and a description.
 PARENT is the issue of the list line or view buffer, or is asked for."
   (interactive)
   (let* ((parent (or parent (jira--read-key)))
-         (summary (string-trim
-                   (read-string (format "Sub-task of %s, summary: " parent)))))
-    (when (string-empty-p summary)
-      (user-error "Empty summary"))
+         (summary (jira--read-nonempty
+                   (format "Sub-task of %s, summary: " parent) "summary")))
     (jira--compose
      (format "description of new sub-task of %s" parent) nil
      (lambda (body)
@@ -1103,18 +1182,7 @@ PARENT is the issue of the list line or view buffer, or is asked for."
             (jira--refresh-views parent)))))
      t)))
 
-(defun jira-copy-key ()
-  "Copy the issue key in the current context to the kill ring."
-  (interactive)
-  (let ((key (jira--read-key)))
-    (kill-new key)
-    (message "Copied %s" key)))
-
-(defcustom jira-worklog-ask-started t
-  "If non-nil, `jira-worklog' always asks for the start time.
-The default answer is the current time, so RET alone logs work as of now.
-When nil, the start time is only asked with a prefix argument."
-  :type 'boolean)
+;;;; Worklog
 
 (defun jira--valid-duration-p (s)
   "Return non-nil if S looks like a Jira duration such as \"2h 30m\"."
@@ -1128,6 +1196,14 @@ When nil, the start time is only asked with a prefix argument."
     (unless (jira--valid-duration-p s)
       (user-error "Use units w, d, h, m, e.g. \"2h 30m\" (got \"%s\")" s))
     s))
+
+(defun jira--read-estimate ()
+  "Read an optional new remaining estimate; return nil when left empty."
+  (let ((e (string-trim
+            (read-string "New remaining estimate (empty = unchanged): "))))
+    (cond ((string-empty-p e) nil)
+          ((jira--valid-duration-p e) e)
+          (t (user-error "Bad estimate \"%s\"" e)))))
 
 (defun jira--read-started ()
   "Read a local start time and return it in UTC as \"YYYY-MM-DD HH:MM:00\".
@@ -1153,34 +1229,36 @@ Asks for the start time (default now, local time zone) when
 ask for the start time and the new remaining estimate."
   (interactive (list nil current-prefix-arg))
   (let* ((key (or key (jira--read-key)))
-         (spent (jira--read-duration (format "Time spent on %s (e.g. 2h 30m): " key)))
+         (spent (jira--read-duration
+                 (format "Time spent on %s (e.g. 2h 30m): " key)))
          (comment (string-trim (read-string "Comment (optional): ")))
          (started (and (or advanced jira-worklog-ask-started)
                        (jira--read-started)))
-         (estimate (and advanced
-                        (let ((e (string-trim
-                                  (read-string
-                                   "New remaining estimate (empty = unchanged): "))))
-                          (unless (string-empty-p e)
-                            (if (jira--valid-duration-p e) e
-                              (user-error "Bad estimate \"%s\"" e)))))))
-    (jira--run
+         (estimate (and advanced (jira--read-estimate))))
+    (jira--run-and-refresh
+     key
      (append (list "issue" "worklog" "add" key spent "--no-input")
              (unless (string-empty-p comment) (list "--comment" comment))
              (when started (list "--started" started "--timezone" "UTC"))
              (when estimate (list "--new-estimate" estimate)))
-     (lambda (_text)
-       (message "jira: logged %s on %s" spent key)
-       (jira--refresh-views key)))))
+     "jira: logged %s on %s" spent key)))
 
 ;;;; Initialisation
 
-(defun jira--config-path ()
-  "Return the jira-cli config file that is in effect."
-  (expand-file-name
-   (or jira-config-file
-       (getenv "JIRA_CONFIG_FILE")
-       "~/.config/.jira/.config.yml")))
+(defun jira--init-args (project force)
+  "Return the `jira init' arguments for PROJECT, with --force when FORCE."
+  (append (list "init"
+                "--installation" jira-installation
+                "--server" (string-remove-suffix "/" jira-server)
+                "--login" jira-login
+                "--auth-type" jira-auth-type
+                "--project" project
+                ;; A board belongs to one project.  "None" stops jira-cli
+                ;; from asking for one.
+                "--board" (or (and (equal project (jira--main-project))
+                                   jira-board)
+                              "None"))
+          (when force (list "--force"))))
 
 ;;;###autoload
 (defun jira-init ()
@@ -1206,51 +1284,13 @@ token must be available (authinfo or `jira-token')."
                (not (y-or-n-p (format "Overwrite %s? "
                                       (string-join existing ", ")))))
       (user-error "Aborted"))
-    (dolist (target targets)
-      (let ((project (car target))
-            (jira-config-file (cdr target)))
-        (jira--run
-         (append (list "init"
-                       "--installation" jira-installation
-                       "--server" (string-remove-suffix "/" jira-server)
-                       "--login" jira-login
-                       "--auth-type" jira-auth-type
-                       "--project" project
-                       ;; A board belongs to one project.  "None" stops
-                       ;; jira-cli from asking for one.
-                       "--board" (or (and (equal project (jira--main-project))
-                                          jira-board)
-                                     "None"))
-                 (when (file-exists-p (cdr target)) (list "--force")))
-         (lambda (text)
-           (message "jira init %s: done%s" project
-                    (if (string-blank-p text) ""
-                      (concat " (" (jira--last-line text) ")")))))))))
-
-;;;; Key map
-
-(defvar jira-command-map
-  (let ((map (make-sparse-keymap)))
-    (define-key map (kbd "l") #'jira-list)
-    (define-key map (kbd "p") #'jira-switch-project)
-    (define-key map (kbd "v") #'jira-view)
-    (define-key map (kbd "e") #'jira-edit-description)
-    (define-key map (kbd "s") #'jira-edit-summary)
-    (define-key map (kbd "c") #'jira-comment)
-    (define-key map (kbd "m") #'jira-move)
-    (define-key map (kbd "t") #'jira-worklog)
-    (define-key map (kbd "E") #'jira-epics)
-    (define-key map (kbd "C") #'jira-epic-issues)
-    (define-key map (kbd "n") #'jira-create)
-    (define-key map (kbd "N") #'jira-create-subtask)
-    (define-key map (kbd "d") #'jira-set-due-date)
-    (define-key map (kbd "a") #'jira-assign)
-    (define-key map (kbd "b") #'jira-set-start-date)
-    (define-key map (kbd "f") #'jira-set-end-date)
-    (define-key map (kbd "w") #'jira-copy-key)
-    (define-key map (kbd "i") #'jira-init)
-    map)
-  "Keymap for jira commands.  Bind it, e.g. to `C-c j'.")
+    (pcase-dolist (`(,project . ,file) targets)
+      ;; `jira--run' passes this file to jira-cli with --config.
+      (let ((jira-config-file file))
+        (jira--run (jira--init-args project (file-exists-p file))
+                   (lambda (text)
+                     (message "jira init %s: done%s" project
+                              (jira--output-note text))))))))
 
 (provide 'jira)
 ;;; jira.el ends here
