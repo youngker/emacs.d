@@ -17,10 +17,7 @@
                      :branch "main"
                      :rev :newest)
   :bind
-  (("C-c h i" . consult-tgrep-index)
-   ("C-c h s" . consult-tgrep-search)
-   ("C-c h t" . consult-tgrep-search)
-   ("C-c h S" . consult-tgrep-serve)
+  (("C-c s" . consult-tgrep-menu)
    :map minibuffer-local-map
    ("C-c h" . consult-history)
    ("C-c s" . embark-export)))
