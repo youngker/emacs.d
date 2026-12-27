@@ -26,7 +26,6 @@
   :disabled t
   :bind
   (("C-c s i" . eopengrok-create-index)
-   ("C-c s I" . eopengrok-create-index-with-enable-projects)
    ("C-c s d" . eopengrok-find-definition)
    ("C-c s f" . eopengrok-find-file)
    ("C-c s s" . eopengrok-find-reference)
