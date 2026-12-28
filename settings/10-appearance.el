@@ -149,8 +149,7 @@
 
 (defun my/setup-fonts ()
   (when (display-graphic-p)
-    (set-fontset-font t 'hangul (font-spec :family "Noto Sans CJK KR"))
-    (setq face-font-rescale-alist '(("Noto Sans CJK KR" . 0.9)))))
+    (set-fontset-font t 'hangul (font-spec :family "D2Coding-14"))))
 
 (add-hook 'server-after-make-frame-hook #'my/setup-fonts)
 (unless (daemonp) (my/setup-fonts))

@@ -1,6 +1,6 @@
 ;;; pre-early-init.el -*- lexical-binding: t; -*-
 
-(push '(font . "Fira Code-14") default-frame-alist)
+(push '(font . "D2Coding-14") default-frame-alist)
 (push '(fullscreen . maximize) default-frame-alist)
 (push '(internal-border-width . 12) default-frame-alist)
 (push '(undecorated . t) default-frame-alist)
