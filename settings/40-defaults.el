@@ -28,7 +28,9 @@
   (global-set-key (kbd "<mouse-5>") (kbd "<wheel-down>")))
 
 ;; locale
+(add-hook 'set-language-environment-hook #'use-default-char-width-table)
 (set-language-environment "Korean")
+(set-char-table-range char-width-table '(#x2690 . #x2692) 1)
 (set-default-coding-systems 'utf-8)
 (setq locale-coding-system 'utf-8)
 (set-terminal-coding-system 'utf-8)
