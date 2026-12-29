@@ -154,5 +154,14 @@
 (add-hook 'server-after-make-frame-hook #'my/setup-fonts)
 (unless (daemonp) (my/setup-fonts))
 
+(defun my/hide-tty-menu-bar (&optional _frame)
+  "Hide the menu bar in every terminal frame."
+  (dolist (frame (frame-list))
+    (unless (display-graphic-p frame)
+      (set-frame-parameter frame 'menu-bar-lines 0))))
+
+(when (eq system-type 'darwin)
+  (add-hook 'after-make-frame-functions #'my/hide-tty-menu-bar))
+
 (provide '10-appearance)
 ;;; 10-appearance.el ends here
