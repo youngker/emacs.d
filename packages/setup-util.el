@@ -67,7 +67,13 @@
 (use-package server
   :ensure nil
   :commands server-running-p
+  :preface
+  (defun my-server-reject-nested (_tty _type proc &rest _)
+    "Signal an error if client PROC runs in a terminal inside Emacs."
+    (when (getenv-internal "INSIDE_EMACS" (process-get proc 'env))
+      (user-error "Already inside Emacs")))
   :config
+  (advice-add 'server-create-tty-frame :before #'my-server-reject-nested)
   (unless (server-running-p)
     (server-start)))
 
