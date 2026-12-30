@@ -63,6 +63,26 @@
   :vc (:url "https://github.com/editor-code-assistant/eca-emacs" :rev :newest)
   :custom
   (eca-chat-use-side-window nil)
+  :bind
+  (;; chat
+   ("C-c a a" . eca)
+   ("C-c a t" . eca-chat-toggle-window)
+   ("C-c a p" . eca-chat-send-prompt)
+   ("C-c a e" . eca-chat-compose)
+   ("C-c a x" . eca-chat-add-context-to-user-prompt)
+   ("C-c a k" . eca-chat-stop-prompt)
+   ;; code at point
+   ("C-c a i" . eca-chat-inline-prompt)
+   ("C-c a r" . eca-rewrite)
+   ("C-c a c" . eca-complete)
+   ;; chats and sessions
+   ("C-c a l" . eca-switch-to-chat)
+   ("C-c a n" . eca-chat-go-to-next-attention)
+   ("C-c a R" . eca-chat-resume)
+   ("C-c a w" . eca-workspaces)
+   ("C-c a j" . eca-jobs)
+   ("C-c a s" . eca-settings)
+   ("C-c a m" . eca-transient-menu))
   :commands
   (eca))
 

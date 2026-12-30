@@ -36,7 +36,17 @@
   :commands
   ghostel
   :bind
-  ("C-x m" . ghostel)
+  (("C-x m"   . ghostel)
+   ("C-c v c" . ghostel-new)
+   ("C-c v l" . ghostel-list-buffers)
+   ("C-c v n" . ghostel-next)
+   ("C-c v p" . ghostel-previous)
+   ("C-c v r" . rename-buffer)
+   ("C-c v v" . ghostel-project)
+   ("C-c v L" . ghostel-project-list-buffers))
+  :custom
+  ;; Name buffers after their directory: *ghostel: ~/src/foo*
+  (ghostel-buffer-name-function #'ghostel-buffer-name-by-directory)
   :hook
   (ghostel-mode . (lambda ()
                     (setq-local global-hl-line-mode nil)

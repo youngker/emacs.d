@@ -4,7 +4,10 @@
 
 (use-package ace-window
   :bind
-  ("C-x o" . ace-window))
+  ("C-x o" . ace-window)
+  :custom
+  ;; No `j': it selects a buffer in `aw-dispatch-alist'.
+  (aw-keys '(?a ?s ?d ?f ?g ?h ?k ?l)))
 
 (use-package avy
   :functions
@@ -199,6 +202,23 @@
   (global-whitespace-cleanup-mode)
   :init
   (global-whitespace-cleanup-mode))
+
+(use-package windmove
+  :ensure nil
+  ;; Global bindings rather than `windmove-default-keybindings', whose
+  ;; minor mode would shadow the S-<arrow> keys of Org.
+  :bind
+  (("S-<left>"  . windmove-left)
+   ("S-<right>" . windmove-right)
+   ("S-<up>"    . windmove-up)
+   ("S-<down>"  . windmove-down)))
+
+(use-package winner
+  :ensure nil
+  :functions
+  (winner-mode)
+  :init
+  (winner-mode))
 
 (use-package xclip
   :functions
