@@ -48,9 +48,11 @@
   ;; Name buffers after their directory: *ghostel: ~/src/foo*
   (ghostel-buffer-name-function #'ghostel-buffer-name-by-directory)
   :hook
-  (ghostel-mode . (lambda ()
-                    (setq-local global-hl-line-mode nil)
-                    (setq show-trailing-whitespace nil))))
+  ;; Without it every step of a Hangul syllable is sent to the shell.
+  ((ghostel-mode . ghostel-ime-mode)
+   (ghostel-mode . (lambda ()
+                     (setq-local global-hl-line-mode nil)
+                     (setq show-trailing-whitespace nil)))))
 
 (use-package term
   :ensure nil

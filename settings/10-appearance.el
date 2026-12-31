@@ -53,6 +53,9 @@
      `(corfu-bar ((,class (:background ,nord03))))
      `(corfu-border ((,class (:background ,nord01))))
      `(corfu-annotations ((,class (:foreground ,nord12))))
+     ;; eca
+     `(eca-chat-usage-string-face ((,class (:foreground ,nord08 :height 0.9))))
+     `(eca-chat-elapsed-time-face ((,class (:foreground ,nord08 :height 0.9))))
      ;; ediff
      `(ediff-current-diff-A ((,class (:foreground ,nord06 :background ,nord11))))
      `(ediff-current-diff-Ancestor ((,class (:foreground ,nord06 :background ,nord11))))

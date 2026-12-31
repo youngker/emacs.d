@@ -62,6 +62,7 @@
 (use-package eca
   :vc (:url "https://github.com/editor-code-assistant/eca-emacs" :rev :newest)
   :custom
+  (eca-chat-window-side nil)
   (eca-chat-use-side-window nil)
   :bind
   (;; chat
@@ -84,7 +85,9 @@
    ("C-c a s" . eca-settings)
    ("C-c a m" . eca-transient-menu))
   :commands
-  (eca))
+  (eca)
+  :config
+  (set-face-attribute 'tab-line nil :inherit 'default :height 150))
 
 (use-package gptel
   :commands

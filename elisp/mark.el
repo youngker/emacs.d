@@ -1,53 +1,47 @@
-;;; mark.el --- Export, edit and publish Confluence pages with kovetskiy/mark  -*- lexical-binding: t; -*-
+;;; mark.el --- Export and publish Confluence pages with kovetskiy/mark  -*- lexical-binding: t; -*-
 
-;; Version: 0.2.0
-;; Package-Requires: ((emacs "27.1"))
+;; Version: 0.3.0
+;; Package-Requires: ((emacs "28.1"))
 ;; Keywords: tools, convenience, wp
 
 ;;; Commentary:
 
-;; mark.el wraps the `mark' CLI (https://github.com/kovetskiy/mark) so that
-;; Confluence pages can be exported to Markdown, edited in Emacs and
-;; published back.
+;; A front end to the `mark' CLI (https://github.com/kovetskiy/mark): export
+;; Confluence pages to Markdown, edit them in Emacs and publish them back.
 ;;
-;; Credentials
-;; -----------
-;; Base URL, user and API token are resolved like this:
+;; Setup
+;; -----
+;; Add the site to a file listed in `auth-sources':
 ;;
-;;   URL   : `mark-base-url', else `mark-authinfo-host'
-;;   user  : `mark-user',     else the `login' of the authinfo entry
-;;   token : `mark-token',    else the `password' of the authinfo entry
+;;   machine your-org.atlassian.net login you@example.com password API_TOKEN
 ;;
-;; Authinfo entry example (~/.authinfo or ~/.authinfo.gpg):
-;;
-;;   machine https://your-org.atlassian.net/wiki login you@example.com password API_TOKEN
-;;
-;; Minimal setup (user/token from authinfo):
-;;
-;;   (require 'mark)
-;;   (setq mark-authinfo-host "https://your-org.atlassian.net/wiki")
-;;   (add-hook 'markdown-mode-hook #'mark-mode)
-;;
-;; Or set everything in init.el (not recommended for the token):
-;;
-;;   (setq mark-base-url "https://your-org.atlassian.net/wiki"
-;;         mark-user     "you@example.com"
-;;         mark-token    "API_TOKEN")        ; string or function
+;; That is enough for Confluence Cloud.  For Server or Data Center, also set
+;; `mark-base-url'.
 ;;
 ;; Commands
 ;; --------
-;;   M-x mark-export-page        mark export (single page)       C-c m e
-;;   M-x mark-export-recursive   mark export --recursive         C-c m r
-;;                               (C-u N = --depth N)
-;;   M-x mark-publish            mark publish --files FILE       C-c m p
-;;   M-x mark-publish-dry-run    mark publish --dry-run          C-c m d
+;;   M-x mark-menu               every command, with publish options
+;;   M-x mark-export-page        export one page
+;;   M-x mark-export-recursive   export a page and the pages beneath it
+;;   M-x mark-publish            publish the current buffer
+;;   M-x mark-publish-dry-run    show what would be published
+;;
+;; `mark-mode' binds them under C-c m:
+;;
+;;   (add-hook 'markdown-mode-hook #'mark-mode)
 
 ;;; Code:
 
-(require 'auth-source)
-(require 'subr-x)
-(require 'seq)
 (require 'ansi-color)
+(require 'auth-source)
+(require 'dired)
+(require 'seq)
+(require 'subr-x)
+(require 'transient)
+(require 'url)
+(require 'url-parse)
+
+;;;; Options
 
 (defgroup mark nil
   "Export and publish Confluence pages using the mark CLI."
@@ -60,318 +54,392 @@
 
 (defcustom mark-base-url nil
   "Confluence base URL, e.g. \"https://org.atlassian.net/wiki\".
-When nil, `mark-authinfo-host' is used as the URL."
-  :type '(choice (const nil) string))
-
-(defcustom mark-authinfo-host nil
-  "The `machine' value to look up in authinfo.
-Also used as the base URL when `mark-base-url' is nil."
-  :type '(choice (const nil) string))
+When nil, use the first *.atlassian.net entry in `auth-sources'."
+  :type '(choice (const :tag "From auth-sources" nil) string))
 
 (defcustom mark-user nil
-  "Confluence user name (e-mail on Cloud).  When nil, taken from authinfo."
-  :type '(choice (const nil) string))
+  "Confluence user name, an e-mail address on Cloud.
+When nil, use the login found in `auth-sources'."
+  :type '(choice (const :tag "From auth-sources" nil) string))
 
 (defcustom mark-token nil
-  "Confluence API token.  A string or a function returning a string.
-When nil, taken from authinfo."
-  :type '(choice (const nil) string function))
+  "Confluence API token, or a function returning it.
+When nil, use the password found in `auth-sources'."
+  :type '(choice (const :tag "From auth-sources" nil) string function))
 
-(defcustom mark-credentials-method 'args
-  "How credentials are handed to mark.
-`args' : -b/-u/-p command line options (works with every mark version, but
-         the token is visible in `ps' while mark runs).
-`env'  : environment variables listed in `mark-env-variables' (token is not
-         visible in `ps', but mark must read those variable names)."
-  :type '(choice (const env) (const args)))
+(defcustom mark-use-gateway t
+  "Whether to reach Confluence Cloud through the Atlassian API gateway.
+Cloud answers \"410 Gone\" to the v1 API that mark uses on a site URL;
+through the gateway mark uses the v2 API (kovetskiy/mark#1342).
+This has no effect on Server and Data Center."
+  :type 'boolean)
 
-(defcustom mark-env-variables
-  '(("MARK_BASE_URL" . :url)
-    ("MARK_USERNAME" . :user)
-    ("MARK_USER" . :user)
-    ("MARK_PASSWORD" . :token)
-    ("MARK_PASS" . :token))
-  "Environment variables set when `mark-credentials-method' is `env'.
-Each element is (NAME . KEY), KEY being :url, :user or :token.
-Both the old and the new variable names are set; unknown ones are harmless."
-  :type '(alist :key-type string
-                :value-type (choice (const :url) (const :user) (const :token))))
+(defcustom mark-cloud-id nil
+  "Cloud ID of the site, part of the gateway URL.
+When nil, ask the site for it once per session."
+  :type '(choice (const :tag "Ask the site" nil) string))
 
-(defcustom mark-export-directory (expand-file-name "~/confluence/")
+(defcustom mark-export-directory "~/confluence/"
   "Default directory for exported Markdown files."
   :type 'directory)
 
+(defcustom mark-open-after-export t
+  "Whether to visit the exported file or directory."
+  :type 'boolean)
+
 (defcustom mark-export-extra-args nil
-  "Extra arguments appended to every `mark export' call.
-Example: (\"--relative-links\")."
+  "Extra arguments for every export, e.g. (\"--relative-links\")."
   :type '(repeat string))
 
 (defcustom mark-publish-extra-args nil
-  "Extra arguments appended to every `mark publish' call.
-Example: (\"--attach-referenced\")."
+  "Extra arguments for every publish, e.g. (\"--preserve-comments\")."
   :type '(repeat string))
 
-(defcustom mark-open-after-export t
-  "If non-nil, visit the exported file / directory after a successful export."
-  :type 'boolean)
+;;;; Site and credentials
 
-(defconst mark--buffer-name "*mark*")
+(defvar mark--cloud-ids nil
+  "Alist of (HOST . CLOUD-ID) already looked up.")
 
-;;;; Credentials
+(defun mark--host (url)
+  "Return the host name of URL, which may lack a scheme."
+  (url-host (url-generic-parse-url (mark--normalize-url url))))
 
-(defun mark--normalize-url (host)
-  "Return HOST as a URL with a scheme and without trailing slash."
+(defun mark--normalize-url (url)
+  "Return URL with a scheme and without a trailing slash."
   (string-remove-suffix
-   "/" (if (string-match-p "\\`https?://" host) host (concat "https://" host))))
+   "/" (if (string-match-p "\\`https?://" url) url (concat "https://" url))))
 
-(defun mark--secret (s)
-  "Return secret S, calling it if it is a function."
-  (if (functionp s) (funcall s) s))
+(defun mark--cloud-host-p (host)
+  "Return non-nil if HOST is a Confluence Cloud site."
+  (string-suffix-p ".atlassian.net" host t))
 
-(defun mark--auth-lookup (hosts)
-  "Search authinfo for the first of HOSTS.  Return (USER . TOKEN) or nil."
-  (catch 'found
-    (dolist (h hosts)
-      (let ((entry (car (apply #'auth-source-search
-                               :host h :max 1 :require '(:secret)
-                               (when mark-user (list :user mark-user))))))
-        (when entry
-          (throw 'found (cons (plist-get entry :user)
-                              (mark--secret (plist-get entry :secret)))))))))
+(defun mark--fetch-cloud-id (host)
+  "Ask the Confluence Cloud site HOST for its cloud ID."
+  (let ((buffer (ignore-errors
+                  (url-retrieve-synchronously
+                   (format "https://%s/_edge/tenant_info" host) t t 15))))
+    (or (when buffer
+          (unwind-protect
+              (with-current-buffer buffer
+                (goto-char (point-min))
+                (when (re-search-forward "\r?\n\r?\n" nil t)
+                  (ignore-errors
+                    (alist-get 'cloudId
+                               (json-parse-buffer :object-type 'alist)))))
+            (kill-buffer buffer)))
+        (user-error "Cannot read the cloud ID of %s; set `mark-cloud-id'" host))))
+
+(defun mark--cloud-id (host)
+  "Return the cloud ID of HOST, looking it up at most once."
+  (or mark-cloud-id
+      (cdr (assoc host mark--cloud-ids))
+      (let ((id (mark--fetch-cloud-id host)))
+        (push (cons host id) mark--cloud-ids)
+        id)))
+
+(defun mark--api-url (url)
+  "Return the base URL to give mark for the site at URL.
+See `mark-use-gateway'."
+  (let ((host (mark--host url)))
+    (if (and mark-use-gateway (mark--cloud-host-p host))
+        (concat "https://api.atlassian.com/ex/confluence/"
+                (mark--cloud-id host))
+      (mark--normalize-url url))))
+
+(defun mark--auth-entry ()
+  "Return the `auth-sources' entry of the Confluence site, or nil.
+The machine may be a host name or a whole URL."
+  (let ((user (and mark-user (list :user mark-user))))
+    (if mark-base-url
+        (car (apply #'auth-source-search
+                    :host (list mark-base-url (mark--host mark-base-url))
+                    :max 1 :require '(:secret) user))
+      (seq-find (lambda (entry)
+                  (when-let* ((host (plist-get entry :host)))
+                    (mark--cloud-host-p (mark--host host))))
+                (apply #'auth-source-search
+                       :host t :max 100 :require '(:secret) user)))))
+
+(defun mark--site-url (entry)
+  "Return the site URL, from `mark-base-url' or the auth-source ENTRY."
+  (or mark-base-url
+      (when-let* ((host (plist-get entry :host)))
+        (if (string-match-p "/" host)
+            host
+          (format "https://%s/wiki" host)))))
 
 (defun mark--credentials ()
-  "Return a plist (:url URL :user USER :token TOKEN)."
-  (let* ((user mark-user)
-         (token (mark--secret mark-token))
-         (hosts (delete-dups (delq nil (list mark-authinfo-host mark-base-url)))))
-    (when (and (or (null user) (null token) (null hosts)))
-      (unless hosts
-        (setq hosts (list (read-string "Confluence URL (authinfo machine): "))))
-      (when (or (null user) (null token))
-        (let ((found (mark--auth-lookup hosts)))
-          (unless found
-            (user-error "No usable authinfo entry for %s (set `mark-user'/`mark-token' or add one)"
-                        (string-join hosts ", ")))
-          (setq user (or user (car found))
-                token (or token (cdr found))))))
-    (unless (and user token)
-      (user-error "Confluence user or token is missing"))
-    (list :url (mark--normalize-url (or mark-base-url (car hosts)))
+  "Return the site and login as a plist (:url URL :user USER :token TOKEN)."
+  (let* ((entry (unless (and mark-base-url mark-user mark-token)
+                  (mark--auth-entry)))
+         (url (mark--site-url entry))
+         (user (or mark-user (plist-get entry :user)))
+         (token (or mark-token (plist-get entry :secret))))
+    (unless (and url user token)
+      (user-error "No Confluence login for %s in `auth-sources' %S"
+                  (or mark-base-url "*.atlassian.net") auth-sources))
+    (list :url (mark--api-url url)
           :user user
-          :token token)))
+          :token (if (functionp token) (funcall token) token))))
 
-;;;; Process handling
+(defun mark--environment (credentials)
+  "Return `process-environment' with CREDENTIALS added for mark.
+Unlike command line options, these do not show up in `ps'."
+  (append (list (concat "MARK_BASE_URL=" (plist-get credentials :url))
+                (concat "MARK_USERNAME=" (plist-get credentials :user))
+                (concat "MARK_PASSWORD=" (plist-get credentials :token)))
+          process-environment))
 
-(defun mark--filter (proc string)
-  "Insert STRING from PROC into its buffer, handling ANSI colours."
-  (when (buffer-live-p (process-buffer proc))
-    (with-current-buffer (process-buffer proc)
-      (let ((moving (= (point) (process-mark proc)))
-            (inhibit-read-only t))
-        (save-excursion
-          (goto-char (process-mark proc))
-          (let ((start (point)))
-            (insert string)
-            (ansi-color-apply-on-region start (point)))
-          (set-marker (process-mark proc) (point)))
-        (when moving (goto-char (process-mark proc)))))))
+;;;; Running mark
 
-(defun mark--run (subcommand args &optional on-success)
-  "Run `mark SUBCOMMAND ARGS...' with credentials.
-ON-SUCCESS is called without arguments when mark exits with 0.
-`default-directory' is the working directory."
-  (unless (executable-find mark-executable)
-    (user-error "Cannot find executable `%s'" mark-executable))
-  (let* ((creds (mark--credentials))
-         ;; With --url, mark takes the base URL from it: no -b then.
-         (use-url (member "--url" args))
-         (base-args (unless use-url
-                      (list "-b" (plist-get creds :url))))
-         (cred-args (when (eq mark-credentials-method 'args)
-                      (append base-args
-                              (list "-u" (plist-get creds :user)
-                                    "-p" (plist-get creds :token)))))
-         (full-args (append (list subcommand) cred-args args))
-         ;; What we display never contains the token.
-         (shown-args (append (list subcommand)
-                             (when cred-args
-                               (append base-args
-                                       (list "-u" (plist-get creds :user)
-                                             "-p" "****")))
-                             args))
-         (process-environment
-          (if (eq mark-credentials-method 'env)
-              (append (mapcar (lambda (e)
-                                (format "%s=%s" (car e) (plist-get creds (cdr e))))
-                              (seq-remove (lambda (e)
-                                            (and use-url (eq (cdr e) :url)))
-                                          mark-env-variables))
-                      process-environment)
-            process-environment))
-         (buf (get-buffer-create mark--buffer-name))
-         (dir default-directory))
-    (with-current-buffer buf
-      (let ((inhibit-read-only t))
-        (erase-buffer)
-        (setq default-directory dir)
-        (insert (format "$ %s %s\n\n" mark-executable
-                        (mapconcat #'shell-quote-argument shown-args " ")))
-        (special-mode)))
-    (display-buffer buf)
-    (let ((proc
-           (make-process
-            :name "mark"
-            :buffer buf
-            :command (cons mark-executable full-args)
-            :connection-type 'pipe
-            :noquery t
-            :filter #'mark--filter
-            :sentinel (mark--make-sentinel subcommand on-success))))
-      ;; Make sure output is inserted after the command line header.
-      (set-marker (process-mark proc)
-                  (with-current-buffer buf (point-max)) buf)
-      proc)))
+(defconst mark--buffer-name "*mark*"
+  "Name of the buffer showing the output of mark.")
 
-(defun mark--last-line (buf)
-  "Return the last non-empty output line of BUF (before the status footer)."
-  (with-current-buffer buf
+(define-derived-mode mark-output-mode special-mode "Mark-Output"
+  "Major mode for the output of mark.")
+
+(defun mark--append (buffer string)
+  "Append STRING to BUFFER, turning ANSI escapes into faces.
+Windows and point at the end of BUFFER follow the output."
+  (with-current-buffer buffer
+    (let* ((inhibit-read-only t)
+           (end (point-max))
+           (at-end (= (point) end))
+           (windows (seq-filter (lambda (window) (= (window-point window) end))
+                                (get-buffer-window-list buffer nil t))))
+      (save-excursion
+        (goto-char end)
+        (insert string)
+        (ansi-color-apply-on-region end (point-max)))
+      (when at-end (goto-char (point-max)))
+      (dolist (window windows)
+        (set-window-point window (point-max))))))
+
+(defun mark--filter (process string)
+  "Append STRING, output of PROCESS, to its buffer."
+  (when (buffer-live-p (process-buffer process))
+    (mark--append (process-buffer process) string)))
+
+(defun mark--last-line (buffer)
+  "Return the last non-blank line of BUFFER."
+  (with-current-buffer buffer
     (save-excursion
       (goto-char (point-max))
-      (let (line)
-        (while (and (not line) (not (bobp)))
-          (forward-line -1)
-          (let ((s (string-trim (buffer-substring (line-beginning-position)
-                                                  (line-end-position)))))
-            (unless (or (string-empty-p s) (string-prefix-p "[mark " s)
-                        (string-prefix-p "$ " s))
-              (setq line s))))
-        line))))
+      (skip-chars-backward " \t\n")
+      (buffer-substring-no-properties (line-beginning-position) (point)))))
 
-(defun mark--make-sentinel (subcommand on-success)
-  "Return a process sentinel for SUBCOMMAND calling ON-SUCCESS on exit 0."
-  (lambda (proc _event)
-    (when (memq (process-status proc) '(exit signal))
-      (let* ((buf (process-buffer proc))
-             (code (process-exit-status proc))
-             (ok (and (eq (process-status proc) 'exit) (zerop code))))
-        (when (buffer-live-p buf)
-          (with-current-buffer buf
-            (let ((inhibit-read-only t))
-              (goto-char (point-max))
-              (insert (format "\n[mark %s: %s]\n" subcommand
-                              (if ok "finished"
-                                (format "FAILED, exit status %s" code)))))
-            (dolist (w (get-buffer-window-list buf nil t))
-              (set-window-point w (point-max))))
-          (if ok
-              (display-buffer buf)
-            ;; Errors must be seen: pop the buffer up and echo the last line.
-            (pop-to-buffer buf)))
-        (if ok
-            (message "mark %s: finished" subcommand)
-          (message "mark %s failed (exit %s): %s" subcommand code
-                   (or (and (buffer-live-p buf) (mark--last-line buf))
-                       "see *mark* buffer")))
-        (when (and ok on-success)
-          (funcall on-success))))))
+(defun mark--finish (process subcommand on-success)
+  "Report how PROCESS, running mark SUBCOMMAND, ended.
+Call ON-SUCCESS, if non-nil, when it succeeded."
+  (let* ((buffer (process-buffer process))
+         (live (buffer-live-p buffer))
+         (status (process-exit-status process))
+         (ok (and (eq (process-status process) 'exit) (zerop status))))
+    (if ok
+        (message "mark %s: finished" subcommand)
+      (message "mark %s failed (%s): %s" subcommand status
+               (if live (mark--last-line buffer) "output buffer was killed")))
+    (when live
+      (mark--append buffer (format "\n[mark %s: %s]\n" subcommand
+                                   (if ok "finished"
+                                     (format "FAILED, status %s" status))))
+      (unless ok (pop-to-buffer buffer)))
+    (when (and ok on-success)
+      (funcall on-success))))
+
+(defun mark--prepare-buffer (command)
+  "Return an empty output buffer headed by COMMAND, a list of strings."
+  (let ((buffer (get-buffer-create mark--buffer-name))
+        (directory default-directory))
+    (when (process-live-p (get-buffer-process buffer))
+      (user-error "mark is still running; see %s" mark--buffer-name))
+    (with-current-buffer buffer
+      (mark-output-mode)
+      (setq default-directory directory)
+      (let ((inhibit-read-only t))
+        (erase-buffer)))
+    (mark--append buffer (format "$ %s\n\n" (combine-and-quote-strings command)))
+    buffer))
+
+(defun mark--run (subcommand args &optional on-success)
+  "Run mark SUBCOMMAND with ARGS in `default-directory'.
+Call ON-SUCCESS without arguments once it succeeded.  Return the process."
+  (let* ((program (or (executable-find mark-executable)
+                      (user-error "Cannot find `%s'; see `mark-executable'"
+                                  mark-executable)))
+         (process-environment (mark--environment (mark--credentials)))
+         (command (cons (expand-file-name program) (cons subcommand args)))
+         (buffer (mark--prepare-buffer command)))
+    (display-buffer buffer)
+    (make-process
+     :name "mark"
+     :buffer buffer
+     :command command
+     :connection-type 'pipe
+     :noquery t
+     :filter #'mark--filter
+     :sentinel (lambda (process _event)
+                 (unless (process-live-p process)
+                   (mark--finish process subcommand on-success))))))
 
 ;;;; Export
 
-(defun mark--page-args (target)
-  "Return mark export arguments selecting TARGET (page ID or page URL)."
-  (cond
-   ((string-match-p "\\`[0-9]+\\'" target) (list "--page-id" target))
-   ((string-match-p "\\`https?://" target) (list "--url" target))
-   (t (user-error "Give a numeric page ID or a page URL"))))
+(defun mark--read-page ()
+  "Read a page URL or ID, offering a URL from the kill ring as default."
+  (let* ((kill (string-trim (or (ignore-errors (current-kill 0 t)) "")))
+         (default (and (string-match-p "\\`https?://[^ \n]+\\'" kill)
+                       (substring-no-properties kill)))
+         (page (string-trim
+                (read-string (format-prompt "Confluence page URL or ID" default)
+                             nil nil default))))
+    (unless (string-match-p "\\`\\(?:[0-9]+\\|https?://.+\\)\\'" page)
+      (user-error "Not a page URL or numeric page ID: %s" page))
+    page))
 
-(defun mark--read-target ()
-  "Prompt for a page ID or URL."
-  (string-trim (read-string "Confluence page URL or ID: "
-                            (let ((k (ignore-errors (current-kill 0 t))))
-                              (and k (string-match-p "\\`https?://" k) k)))))
+(defun mark--page-args (page)
+  "Return the arguments selecting PAGE, a URL or an ID."
+  (list (if (string-match-p "\\`[0-9]+\\'" page) "--page-id" "--url") page))
 
-(defun mark--default-file-name (target)
-  "Return a default file name for exported TARGET."
-  (cond ((string-match-p "\\`[0-9]+\\'" target) (concat target ".md"))
-        ((string-match "/pages/\\([0-9]+\\)" target)
-         (concat (match-string 1 target) ".md"))
-        (t "index.md")))
+(defun mark--default-file-name (page)
+  "Return a file name for the export of PAGE, a URL or an ID."
+  (if (string-match "\\(?:\\`\\|/pages/\\|[?&]pageId=\\)\\([0-9]+\\)" page)
+      (concat (match-string 1 page) ".md")
+    "index.md"))
+
+(defun mark--overwrite-args (path)
+  "Return the arguments needed to export to PATH, a file or directory.
+Ask for confirmation if that may replace existing files."
+  (when (if (file-directory-p path)
+            (not (directory-empty-p path))
+          (file-exists-p path))
+    (unless (y-or-n-p (format "%s exists; overwrite exported files? "
+                              (abbreviate-file-name path)))
+      (user-error "Export cancelled"))
+    '("--overwrite")))
+
+(defun mark--visit (path)
+  "Visit PATH, a file or directory that mark has just written.
+A buffer already visiting it is reread, unless it has unsaved changes."
+  (let ((buffer (if (file-directory-p path)
+                    (car (dired-buffers-for-dir path))
+                  (find-buffer-visiting path))))
+    (when (and buffer (or (file-directory-p path)
+                          (not (buffer-modified-p buffer))))
+      (with-current-buffer buffer
+        (revert-buffer t t t)))
+    (find-file path)))
+
+(defun mark--export (page output &rest args)
+  "Export PAGE to OUTPUT, a file or a directory name, with extra ARGS."
+  (let* ((overwrite (mark--overwrite-args output))
+         (default-directory (file-name-directory output)))
+    (make-directory default-directory t)
+    (mark--run "export"
+               (append (mark--page-args page) (list "--output" output)
+                       args overwrite mark-export-extra-args)
+               (when mark-open-after-export
+                 (lambda () (mark--visit output))))))
 
 ;;;###autoload
-(defun mark-export-page ()
-  "Export a single Confluence page to a Markdown file."
-  (interactive)
-  (let* ((target (mark--read-target))
-         (file (expand-file-name
-                (read-file-name "Export to file: " mark-export-directory nil nil
-                                (mark--default-file-name target))))
-         (default-directory (progn (make-directory (file-name-directory file) t)
-                                   (file-name-directory file))))
-    (mark--run "export"
-               (append (mark--page-args target)
-                       (list "--output" file)
-                       mark-export-extra-args)
-               (when mark-open-after-export
-                 (lambda () (find-file file))))))
+(defun mark-export-page (page file)
+  "Export the Confluence PAGE, a URL or an ID, to the Markdown FILE."
+  (interactive
+   (let ((page (mark--read-page)))
+     (list page
+           (read-file-name "Export to file: "
+                           (file-name-as-directory mark-export-directory)
+                           nil nil (mark--default-file-name page)))))
+  (when (or (directory-name-p file) (file-directory-p file))
+    (setq file (expand-file-name (mark--default-file-name page) file)))
+  (mark--export page (expand-file-name file)))
 
 ;;;###autoload
-(defun mark-export-recursive (&optional depth)
-  "Export a Confluence page and its descendants into a directory.
-With numeric prefix argument DEPTH, pass --depth DEPTH (the page itself counts
-as level 1); otherwise every level is exported."
-  (interactive "P")
-  (let* ((target (mark--read-target))
-         (dir (file-name-as-directory
-               (expand-file-name
-                (read-directory-name "Export tree to: " mark-export-directory))))
-         (default-directory (progn (make-directory dir t) dir)))
-    (mark--run "export"
-               (append (mark--page-args target)
-                       (list "--recursive" "--output" dir)
-                       (when depth
-                         (list "--depth" (number-to-string
-                                          (prefix-numeric-value depth))))
-                       mark-export-extra-args)
-               (when mark-open-after-export
-                 (lambda () (dired dir))))))
+(defun mark-export-recursive (page directory &optional depth)
+  "Export the Confluence PAGE and the pages beneath it into DIRECTORY.
+PAGE is a URL or an ID.  With a numeric prefix argument DEPTH, export that
+many levels, counting PAGE itself; otherwise export all of them."
+  (interactive
+   (list (mark--read-page)
+         (read-directory-name "Export tree to: "
+                              (file-name-as-directory mark-export-directory))
+         (and current-prefix-arg (prefix-numeric-value current-prefix-arg))))
+  (apply #'mark--export page
+         (file-name-as-directory (expand-file-name directory))
+         "--recursive"
+         (when depth (list "--depth" (number-to-string depth)))))
 
 ;;;; Publish
 
-(defun mark--publish (extra)
-  "Save the current buffer and run mark publish with EXTRA arguments."
+(defun mark--menu-args ()
+  "Return the options chosen in `mark-menu', if called from there."
+  (when (eq transient-current-command 'mark-menu)
+    (transient-args 'mark-menu)))
+
+(defun mark--check-buffer ()
+  "Signal an error unless the current buffer visits a file."
   (unless buffer-file-name
-    (user-error "Current buffer is not visiting a file"))
+    (user-error "This buffer is not visiting a file")))
+
+(defun mark--publish (args)
+  "Save the current buffer and publish its file with ARGS."
   (when (buffer-modified-p)
     (save-buffer))
-  (let* ((file (expand-file-name buffer-file-name))
-         (default-directory (file-name-directory file)))
-    (mark--run "publish"
-               (append (list "--files" file) mark-publish-extra-args extra))))
+  (mark--run "publish"
+             (append (list "--files" buffer-file-name)
+                     (delete-dups (append mark-publish-extra-args args nil)))))
 
 ;;;###autoload
-(defun mark-publish ()
-  "Save the current buffer and publish it to Confluence."
-  (interactive)
-  (when (y-or-n-p (format "Publish %s to Confluence? "
-                          (file-name-nondirectory (or buffer-file-name ""))))
-    (mark--publish nil)))
+(defun mark-publish (&optional args)
+  "Publish the current buffer to Confluence, after confirmation.
+ARGS are extra arguments, those chosen in `mark-menu' interactively."
+  (interactive (list (mark--menu-args)))
+  (mark--check-buffer)
+  (when (y-or-n-p (format "Publish %s to Confluence? " (buffer-name)))
+    (mark--publish args)))
 
 ;;;###autoload
-(defun mark-publish-dry-run ()
-  "Save the current buffer and run `mark publish --dry-run'."
-  (interactive)
-  (mark--publish (list "--dry-run")))
+(defun mark-publish-dry-run (&optional args)
+  "Show what publishing the current buffer would do, without doing it.
+ARGS are as in `mark-publish'."
+  (interactive (list (mark--menu-args)))
+  (mark--check-buffer)
+  (mark--publish (append args '("--dry-run"))))
 
-;;;; Minor mode
+;;;; Menu and minor mode
+
+(defun mark-show-output ()
+  "Show the output of the last mark command."
+  (interactive)
+  (pop-to-buffer (or (get-buffer mark--buffer-name)
+                     (user-error "mark has not been run yet"))))
+
+;;;###autoload (autoload 'mark-menu "mark" nil t)
+(transient-define-prefix mark-menu ()
+  "Export and publish Confluence pages."
+  ["Publish options"
+   ("-c" "Preserve inline comments" "--preserve-comments")
+   ("-m" "Minor edit, notify nobody" "--minor-edit")
+   ("-o" "Only if changed" "--changes-only")
+   ("-v" "Version message" "--version-message=")]
+  [["Publish"
+    ("p" "Publish buffer" mark-publish)
+    ("d" "Dry run" mark-publish-dry-run)]
+   ["Export"
+    ("e" "Page" mark-export-page)
+    ("r" "Page tree" mark-export-recursive)]
+   ["Output"
+    ("o" "Show output" mark-show-output)]])
 
 (defvar mark-command-map
   (let ((map (make-sparse-keymap)))
-    (define-key map (kbd "e") #'mark-export-page)
-    (define-key map (kbd "r") #'mark-export-recursive)
-    (define-key map (kbd "p") #'mark-publish)
-    (define-key map (kbd "d") #'mark-publish-dry-run)
+    (define-key map "m" #'mark-menu)
+    (define-key map "e" #'mark-export-page)
+    (define-key map "r" #'mark-export-recursive)
+    (define-key map "p" #'mark-publish)
+    (define-key map "d" #'mark-publish-dry-run)
+    (define-key map "o" #'mark-show-output)
     map)
-  "Keymap for mark commands, bound under `C-c m' in `mark-mode'.")
+  "Keymap of mark commands, bound to \\`C-c m' in `mark-mode'.")
 
 (defvar mark-mode-map
   (let ((map (make-sparse-keymap)))
@@ -381,9 +449,10 @@ as level 1); otherwise every level is exported."
 
 ;;;###autoload
 (define-minor-mode mark-mode
-  "Minor mode for Markdown exported from / published to Confluence."
-  :lighter " Mark"
-  :keymap mark-mode-map)
+  "Minor mode for Markdown files published to Confluence.
+
+\\{mark-mode-map}"
+  :lighter " Mark")
 
 (provide 'mark)
 ;;; mark.el ends here

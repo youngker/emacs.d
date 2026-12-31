@@ -1,7 +1,7 @@
 ;;; jira.el --- Browse and edit Jira issues with ankitpokhrel/jira-cli  -*- lexical-binding: t; -*-
 
-;; Version: 0.1.0
-;; Package-Requires: ((emacs "27.1"))
+;; Version: 0.2.0
+;; Package-Requires: ((emacs "28.1"))
 ;; Keywords: tools, convenience
 
 ;;; Commentary:
@@ -12,7 +12,7 @@
 ;; Setup
 ;; -----
 ;; 1. Install jira-cli (go install github.com/ankitpokhrel/jira-cli/cmd/jira@latest).
-;; 2. Put the API token in ~/.authinfo(.gpg):
+;; 2. Add the site to a file listed in `auth-sources':
 ;;
 ;;      machine your-org.atlassian.net login you@example.com password API_TOKEN
 ;;
@@ -20,21 +20,22 @@
 ;;
 ;;      (use-package jira
 ;;        :ensure nil
-;;        :load-path "~/.emacs.d/packages/"
+;;        :load-path "~/.emacs.d/elisp"
+;;        :commands (jira-menu)
 ;;        :bind-keymap ("C-c j" . jira-command-map)
 ;;        :custom
-;;        (jira-server "https://your-org.atlassian.net")  ; no /wiki here
-;;        (jira-login "you@example.com")
-;;        (jira-project "PROJ")
-;;        (jira-authinfo-host "your-org.atlassian.net"))
+;;        (jira-project "PROJ"))
+;;
+;;    Server, login and token come from the *.atlassian.net entry.  For a
+;;    self-hosted Jira, also set `jira-server'.
 ;;
 ;; 4. Run M-x jira-init once.  It runs `jira init' non-interactively and
 ;;    writes the jira-cli config file (server, login, project).
 ;;
 ;; The token is passed to jira-cli through the JIRA_API_TOKEN environment
-;; variable (never on the command line).  `jira-token' can be set instead of
-;; using authinfo.  jira-cli has no flag for server/login/token on normal
-;; commands, which is why the config file from `jira-init' is needed.
+;; variable, never on the command line.
+;;
+;; M-x jira-menu shows every command; ? opens it in list and view buffers.
 ;;
 ;; Commands (prefix C-c j)
 ;; -----------------------
@@ -65,6 +66,8 @@
 (require 'seq)
 (require 'tabulated-list)
 (require 'ansi-color)
+(require 'transient)
+(require 'url-parse)
 
 (declare-function org-read-date "org")
 
@@ -82,13 +85,15 @@
   :type 'string)
 
 (defcustom jira-server nil
-  "Jira server URL for `jira-init', e.g. \"https://org.atlassian.net\".
-This is the Jira URL itself: no /wiki suffix (that is Confluence)."
-  :type '(choice (const nil) string))
+  "Jira server URL, e.g. \"https://org.atlassian.net\".
+This is the Jira URL itself: no /wiki suffix (that is Confluence).
+When nil, use the first *.atlassian.net entry in `auth-sources'."
+  :type '(choice (const :tag "From auth-sources" nil) string))
 
 (defcustom jira-login nil
-  "Jira login (e-mail on Cloud) for `jira-init'."
-  :type '(choice (const nil) string))
+  "Jira login, an e-mail address on Cloud.
+When nil, use the login found in `auth-sources'."
+  :type '(choice (const :tag "From auth-sources" nil) string))
 
 (defcustom jira-installation "cloud"
   "Installation type for `jira-init': \"cloud\" or \"local\"."
@@ -103,13 +108,9 @@ This is the Jira URL itself: no /wiki suffix (that is Confluence)."
   :type '(choice (const nil) file))
 
 (defcustom jira-token nil
-  "Jira API token: a string or a function returning one.
-When nil, the token is looked up in authinfo (see `jira-authinfo-host')."
-  :type '(choice (const nil) string function))
-
-(defcustom jira-authinfo-host nil
-  "The `machine' value to look up in authinfo for the API token."
-  :type '(choice (const nil) string))
+  "Jira API token, or a function returning it.
+When nil, use the password found in `auth-sources'."
+  :type '(choice (const :tag "From auth-sources" nil) string function))
 
 (defcustom jira-auth-type "basic"
   "Value of JIRA_AUTH_TYPE: `basic' (Cloud API token), `bearer' (PAT) ..."
@@ -270,19 +271,46 @@ When nil, the start time is only asked with a prefix argument."
       (string-to-number (match-string 1 key))
     0))
 
-;;;; Running jira-cli
+;;;; Site and credentials
 
-(defun jira--secret (s)
-  "Return secret S, calling it when it is a function."
-  (if (functionp s) (funcall s) s))
+(defun jira--host (url)
+  "Return the host name of URL, which may lack a scheme."
+  (url-host (url-generic-parse-url
+             (if (string-match-p "\\`https?://" url)
+                 url
+               (concat "https://" url)))))
+
+(defun jira--auth-entry ()
+  "Return the `auth-sources' entry of the Jira site, or nil.
+The machine may be a host name or a whole URL."
+  (let ((user (and jira-login (list :user jira-login))))
+    (if jira-server
+        (car (apply #'auth-source-search
+                    :host (list (jira--host jira-server) jira-server)
+                    :max 1 :require '(:secret) user))
+      (seq-find (lambda (entry)
+                  (when-let* ((host (plist-get entry :host)))
+                    (string-suffix-p ".atlassian.net" (jira--host host) t)))
+                (apply #'auth-source-search
+                       :host t :max 100 :require '(:secret) user)))))
+
+(defun jira--server ()
+  "Return the Jira server URL without a trailing slash, or nil."
+  (if jira-server
+      (string-remove-suffix "/" jira-server)
+    (when-let* ((host (plist-get (jira--auth-entry) :host)))
+      (concat "https://" (jira--host host)))))
+
+(defun jira--login ()
+  "Return the Jira login, or nil."
+  (or jira-login (plist-get (jira--auth-entry) :user)))
 
 (defun jira--token ()
   "Return the API token, or nil."
-  (or (jira--secret jira-token)
-      (when jira-authinfo-host
-        (let ((e (car (auth-source-search :host jira-authinfo-host
-                                          :max 1 :require '(:secret)))))
-          (and e (jira--secret (plist-get e :secret)))))))
+  (let ((token (or jira-token (plist-get (jira--auth-entry) :secret))))
+    (if (functionp token) (funcall token) token)))
+
+;;;; Running jira-cli
 
 (defun jira--report-error (args text code)
   "Show the failure of `jira ARGS' (output TEXT, exit CODE)."
@@ -314,16 +342,16 @@ When nil, the start time is only asked with a prefix argument."
   "Run jira-cli with ARGS asynchronously.
 On success CALLBACK is called with the output string.  On failure the error
 is shown in the *jira-error* buffer."
-  (unless (executable-find jira-executable)
-    (user-error "Cannot find executable `%s' (set `jira-executable')"
-                jira-executable))
-  (let* ((process-environment (jira--process-environment))
+  (let* ((program (or (executable-find jira-executable)
+                      (user-error "Cannot find `%s'; see `jira-executable'"
+                                  jira-executable)))
+         (process-environment (jira--process-environment))
          (out (generate-new-buffer " *jira-out*"))
          (proc
           (make-process
            :name "jira"
            :buffer out
-           :command (append (list jira-executable)
+           :command (append (list (expand-file-name program))
                             (when jira-config-file
                               (list "--config"
                                     (expand-file-name jira-config-file)))
@@ -569,12 +597,14 @@ Each of BINDINGS is a list of (KEY . COMMAND) pairs; later ones win."
                     ("G" . jira-list-toggle-group)
                     ("E" . jira-epic-issues)
                     ("M" . jira-list-more)
+                    ("?" . jira-menu)
                     ("+" . jira-create)))
   "Keymap for `jira-list-mode'.")
 
 (defvar jira-view-mode-map
   (jira--make-map special-mode-map
                   '(("g" . jira-view-refresh)
+                    ("?" . jira-menu)
                     ("E" . jira-epic-issues)))
   "Keymap for `jira-view-mode'.")
 
@@ -586,7 +616,8 @@ Each of BINDINGS is a list of (KEY . COMMAND) pairs; later ones win."
                     ("E" . jira-epics)
                     ("C" . jira-epic-issues)
                     ("n" . jira-create)
-                    ("i" . jira-init)))
+                    ("i" . jira-init)
+                    ("?" . jira-menu)))
   "Keymap for jira commands.  Bind it, e.g. to `C-c j'.")
 
 ;;;; Issue list
@@ -1079,11 +1110,12 @@ The new text replaces the whole description."
   "Assign issue KEY.  Enter an e-mail or display name, or x for nobody."
   (interactive)
   (let* ((key (or key (jira--read-key)))
+         (login (jira--login))
          (user (string-trim
                 (read-string
                  (format "Assignee of %s (e-mail or name, x = nobody%s): "
-                         key (if jira-login (concat ", default " jira-login) ""))
-                 nil nil jira-login))))
+                         key (if login (concat ", default " login) ""))
+                 nil nil login))))
     (when (string-empty-p user)
       (user-error "Empty assignee"))
     (jira--run-and-refresh key (list "issue" "assign" key user)
@@ -1249,8 +1281,8 @@ ask for the start time and the new remaining estimate."
   "Return the `jira init' arguments for PROJECT, with --force when FORCE."
   (append (list "init"
                 "--installation" jira-installation
-                "--server" (string-remove-suffix "/" jira-server)
-                "--login" jira-login
+                "--server" (jira--server)
+                "--login" (jira--login)
                 "--auth-type" jira-auth-type
                 "--project" project
                 ;; A board belongs to one project.  "None" stops jira-cli
@@ -1262,18 +1294,17 @@ ask for the start time and the new remaining estimate."
 
 ;;;###autoload
 (defun jira-init ()
-  "Create the jira-cli configs non-interactively from `jira-server' etc.
+  "Create the jira-cli configs without asking questions.
 Runs `jira init' once for `jira-project' and each of `jira-projects', with
 --installation, --server, --login, --auth-type and --project taken from the
-user options.  See `jira--project-config' for the file names.  The API
-token must be available (authinfo or `jira-token')."
+user options or `auth-sources'.  See `jira--project-config' for the file
+names."
   (interactive)
-  (unless jira-server (user-error "Set `jira-server' first"))
-  (unless jira-login (user-error "Set `jira-login' first"))
   (unless (jira--main-project)
     (user-error "Set `jira-project' or `jira-projects' first"))
-  (unless (jira--token)
-    (user-error "No API token found: set `jira-token' or `jira-authinfo-host'"))
+  (unless (and (jira--server) (jira--login) (jira--token))
+    (user-error "No Jira login for %s in `auth-sources' %S"
+                (or jira-server "*.atlassian.net") auth-sources))
   (let* ((projects (delete-dups (cons (jira--main-project)
                                       (copy-sequence jira-projects))))
          ;; Work out every file name before `jira-config-file' is rebound.
@@ -1291,6 +1322,35 @@ token must be available (authinfo or `jira-token')."
                    (lambda (text)
                      (message "jira init %s: done%s" project
                               (jira--output-note text))))))))
+
+;;;; Menu
+
+;;;###autoload (autoload 'jira-menu "jira" nil t)
+(transient-define-prefix jira-menu ()
+  "Browse and edit Jira issues.
+The keys are those of `jira-command-map'."
+  [["Browse"
+    ("l" "My issues" jira-list)
+    ("v" "View issue" jira-view)
+    ("E" "Epics" jira-epics)
+    ("C" "Issues of an epic" jira-epic-issues)
+    ("p" "Switch project" jira-switch-project)]
+   ["Edit issue"
+    ("m" "Change status" jira-move)
+    ("c" "Comment" jira-comment)
+    ("t" "Log time" jira-worklog)
+    ("a" "Assign" jira-assign)
+    ("s" "Summary" jira-edit-summary)
+    ("e" "Description" jira-edit-description)]
+   ["Dates"
+    ("d" "Due" jira-set-due-date)
+    ("b" "Start" jira-set-start-date)
+    ("f" "End" jira-set-end-date)]
+   ["Other"
+    ("n" "New issue" jira-create)
+    ("N" "New sub-task" jira-create-subtask)
+    ("w" "Copy key" jira-copy-key)
+    ("i" "Set up jira-cli" jira-init)]])
 
 (provide 'jira)
 ;;; jira.el ends here
