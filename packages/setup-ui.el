@@ -198,10 +198,16 @@
   (which-key-setup-side-window-right))
 
 (use-package whitespace-cleanup-mode
+  :defines
+  (whitespace-cleanup-mode-initially-clean)
   :functions
   (global-whitespace-cleanup-mode)
   :init
-  (global-whitespace-cleanup-mode))
+  (global-whitespace-cleanup-mode)
+  :config
+  ;; Show the lighter only in buffers that need a cleanup.
+  (setf (alist-get 'whitespace-cleanup-mode minor-mode-alist)
+        '((:eval (unless whitespace-cleanup-mode-initially-clean " WSC!")))))
 
 (use-package windmove
   :ensure nil

@@ -3,6 +3,7 @@
 ;;; Code:
 
 (use-package clipetty
+  :diminish
   :hook
   (after-init . global-clipetty-mode))
 

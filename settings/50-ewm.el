@@ -72,7 +72,9 @@ Hangul input puts it back translated, RET for <return>, EWM needs the raw key."
   (setopt ewm-output-config
           '(("DP-1" :scale 1.25)
             ("DP-2" :scale 1.25)
-            ("HDMI-A-1" :scale 1.25)))
+            ("HDMI-A-1" :scale 1.25)
+            ;; UTM, the default of 1280x800 is stretched to the window.
+            ("Virtual-1" :width 1920 :height 1080 :scale 1.0)))
   (setopt ewm-input-config
           '((touchpad :natural-scroll t :tap t)
             (keyboard :repeat-delay 250 :repeat-rate 30
